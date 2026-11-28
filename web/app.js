@@ -2,7 +2,7 @@ const statusEl = document.querySelector("#runtime-status");
 const logEl = document.querySelector("#log");
 const startupLoaderEl = document.querySelector("#startup-loader");
 let startupLoaderCloseTimer = null;
-const SOURCE_VERSION = "20261128-source-reconstruction-v53";
+const SOURCE_VERSION = "20261128-superespace-builder-v54";
 
 function setRuntimeStatus(message, state = "loading") {
   if (statusEl) {
@@ -8509,7 +8509,7 @@ function showLuaEditor(item) {
   const openVisualBuilder = async () => {
     editMenuPanel.hidden = true;
     try {
-      const { openLuaVisualBuilder } = await import('./lua-visual-builder.js?v=20261128-source-reconstruction-v53');
+      const { openLuaVisualBuilder } = await import('./lua-visual-builder.js?v=20261128-superespace-builder-v54');
       await openLuaVisualBuilder({
         language: document.documentElement.lang, editor, item,
         symbols: await loadLuaPreviewSymbols(item, editor.value),
@@ -12548,8 +12548,9 @@ async function loadLuaJsRuntimeSources() {
 }
 
 async function createLuaJsPreviewRuntime(code, ctx, canvas, logEl, symbols = {}, captureOptions = null) {
-  let visualCapture=null,captureSource=null;
-  if(captureOptions){const api=await import('../src/lua-visual-builder/capture.js?v=20261128-source-reconstruction-v53');captureSource=captureOptions.prepared||api.instrumentCaptureSource(code);visualCapture=api.createCaptureRecorder({sites:captureSource.sites,...captureOptions});if(!captureOptions.prepared)code=captureSource.code;}
+  let visualCapture=null,captureSource=null,canvasCapture=null;
+  if(captureOptions){const {captureCanvasContext}=await import('../src/lua-visual-builder/capture-rendering.js?v=20261128-superespace-builder-v54');canvasCapture=captureCanvasContext(ctx);ctx=canvasCapture.context;}
+  if(captureOptions){const api=await import('../src/lua-visual-builder/capture.js?v=20261128-superespace-builder-v54');captureSource=captureOptions.prepared||api.instrumentCaptureSource(code);visualCapture=api.createCaptureRecorder({sites:captureSource.sites,...captureOptions});if(!captureOptions.prepared)code=captureSource.code;}
   const { installLuaDocumentBindings, toLuaDocumentValue } = await import('../src/lua/document-symbols.js?v=20261112-widgets-v39');
   const [{ installLuaStringPatterns }, { installLuaStandardLibrary }] = await Promise.all([
     import('../src/lua/string-patterns.js?v=20261120-lua-compat-v45'),
@@ -12585,7 +12586,7 @@ async function createLuaJsPreviewRuntime(code, ctx, canvas, logEl, symbols = {},
   attachLuaJsGc(previewGc, ctx, canvas, screenText);
   if(visualCapture){
     const methods=['drawString','drawRect','fillRect','drawLine','drawPolyLine','drawPolygon','fillPolygon','drawArc','fillArc','drawImage','setColorRGB','setFont','clipRect','setPen'];
-    for(const method of methods){const original=global.lua_tableget(previewGc,method);if(typeof original!=='function')continue;global.lua_tableset(previewGc,method,(self,...args)=>{const plain=v=>{if(v?.uints||v?.num||v?.array){const out=[];for(let i=1;i<=256;i++){const x=global.lua_tableget(v,i);if(x==null)break;out.push(x);}return out.length?out:v;}return v;};visualCapture.operation(method,args.map(plain));return original(self,...args);});}
+    for(const method of methods){const original=global.lua_tableget(previewGc,method);if(typeof original!=='function')continue;global.lua_tableset(previewGc,method,(self,...args)=>{const plain=v=>{if(v?.uints||v?.num||v?.array){const out=[];for(let i=1;i<=256;i++){const x=global.lua_tableget(v,i);if(x==null)break;out.push(x);}return out.length?out:v;}return v;};const captured=canvasCapture.record(()=>original(self,...args));visualCapture.operation(method,args.map(plain),{renderCommands:captured.renderCommands});return captured.result;});}
     global.G.str[captureSource.name]=(id,receiver,method,...args)=>{const restore=visualCapture.site(id);try{return global.lua_call(global.lua_tableget(receiver,method),[receiver,...args]);}finally{restore();}};
   }
 
@@ -12754,7 +12755,8 @@ async function createLuaJsPreviewRuntime(code, ctx, canvas, logEl, symbols = {},
     clear();
     try {
       global.callEvent("paint", gc());
-      drawLuaJsNativeEditors(ctx, nativeEditors, screenText);
+      if(canvasCapture){const captured=canvasCapture.record(()=>drawLuaJsNativeEditors(ctx,nativeEditors,screenText));visualCapture.operation('nativeEditors',[],{renderCommands:captured.renderCommands});}
+      else drawLuaJsNativeEditors(ctx, nativeEditors, screenText);
       visualCapture?.end(nativeEditors,{width:canvas.width,height:canvas.height});
     } catch (error) {
       reportRuntimeError('repaint', 'paint', error);

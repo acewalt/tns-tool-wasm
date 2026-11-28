@@ -49,7 +49,7 @@ html[data-theme=light] .lvb-lua-keyword{color:#183eab}html[data-theme=light] .lv
 
 .lvb-form-backdrop{display:grid;place-items:center;background:#0008}.lvb-form{width:min(420px,90vw);display:grid;gap:15px;background:var(--panel,#101a2a);border:1px solid #6882a1;border-radius:14px;padding:24px;color:var(--text,#edf3ff)}.lvb-form label{display:grid;gap:7px;font-size:13px}.lvb-form input{padding:9px;border-radius:6px;border:1px solid #6882a1;background:var(--bg,#142339);color:inherit}.lvb-form input[type=color]{width:100%;height:38px}html[data-theme=light] .lvb-form{background:#fff;color:#15233b}html[data-theme=light] .lvb-form input{background:#f5f8fc}
 
-[data-import-preview] iframe{width:320px;height:212px;max-width:100%;border:1px solid var(--vb-border);border-radius:7px}
+[data-import-preview] iframe{box-sizing:content-box;width:320px;height:212px;max-width:100%;border:1px solid var(--vb-border);border-radius:7px}
 
 /* V4: compact IDE composition and shared graph interaction system. */
 .lvb.lvb-v4{--vb-radius:5px;--vb-control:29px;--vb-space:8px;--vb-node:#223043;--vb-node-head:#365672;border-radius:8px;font-size:13px;width:min(1700px,calc(100vw - 28px));height:calc(100vh - 28px);max-height:1100px}

@@ -1,6 +1,6 @@
 import {parse} from '../../vendor/luaparse/index.js';
-import {astChildren,luaLiteral} from './semantic-ir.js?v=20261128-source-reconstruction-v53';
-import {clone} from './model.js?v=20261128-source-reconstruction-v53';
+import {astChildren,luaLiteral} from './semantic-ir.js?v=20261128-superespace-builder-v54';
+import {clone} from './model.js?v=20261128-superespace-builder-v54';
 
 // Runtime evidence supplies actual coordinates, including class/helper drawing.
 // AST ranges supply reversible edits. Neither alone proves a widget's behavior.

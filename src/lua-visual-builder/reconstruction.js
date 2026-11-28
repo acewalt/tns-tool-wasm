@@ -1,7 +1,7 @@
-import {createProject,page,component,clone,validateProject} from './model.js?v=20261128-source-reconstruction-v53';
-import {reconstructScreen} from './capture.js?v=20261128-source-reconstruction-v53';
-import {availableEvents} from './presentation.js?v=20261128-source-reconstruction-v53';
-import {setEventActions} from './semantics.js?v=20261128-source-reconstruction-v53';
+import {createProject,page,component,clone,validateProject} from './model.js?v=20261128-superespace-builder-v54';
+import {reconstructScreen} from './capture.js?v=20261128-superespace-builder-v54';
+import {availableEvents} from './presentation.js?v=20261128-superespace-builder-v54';
+import {setEventActions} from './semantics.js?v=20261128-superespace-builder-v54';
 
 // Conversion is explicit: observations remain evidence, not inferred execution.
 export function reviewCapturedScreen(screen){
