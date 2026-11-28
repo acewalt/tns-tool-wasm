@@ -1,6 +1,6 @@
 // Read-only projections shared by Simple Mode, node editors and navigation.
-import {presentFormula} from './formula-presentation.js?v=20261128-source-reconstruction-v53';
-import {eventContext,getEventActions} from './semantics.js?v=20261128-source-reconstruction-v53';
+import {presentFormula} from './formula-presentation.js?v=20261128-superespace-builder-v54';
+import {eventContext,getEventActions} from './semantics.js?v=20261128-superespace-builder-v54';
 export const friendlyComponent=c=>String(c?.text||c?.name||c?.id||'').replace(/\s+/g,' ').slice(0,60);
 export const words=(lang,en,es,fr)=>lang==='es'?es:lang==='fr'?fr:en;
 export function availableEvents(type,scope='component'){

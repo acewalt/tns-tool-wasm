@@ -1,6 +1,6 @@
-import {createPrgmPreview,formatPrgmValue} from '../src/prgm/runtime.js?v=20261128-source-reconstruction-v53';
-import {renderPrgmGraphics} from '../src/prgm/drawing.js?v=20261128-source-reconstruction-v53';
-import {createCalculatorSession} from '../src/prgm/calculator-session.js?v=20261128-source-reconstruction-v53';
+import {createPrgmPreview,formatPrgmValue} from '../src/prgm/runtime.js?v=20261128-superespace-builder-v54';
+import {renderPrgmGraphics} from '../src/prgm/drawing.js?v=20261128-superespace-builder-v54';
+import {createCalculatorSession} from '../src/prgm/calculator-session.js?v=20261128-superespace-builder-v54';
 
 const COPY={
   es:{title:'Preview Prgm',note:'Simulación TI-BASIC · entradas, texto y dibujos CX II.',run:'Ejecutar',pause:'Pausar',step:'Paso',stop:'Detener',restart:'Reiniciar / actualizar',expand:'Vista ampliada',normal:'Tamaño calculadora',close:'Cerrar',variables:'Variables',empty:'Todavía no hay valores.',copy:'Copiar salida',copied:'Salida copiada.',ok:'OK',cancel:'Cancelar',done:'Hecho',line:'Línea',ready:'Listo',waiting:'Esperando entrada',paused:'Pausado',running:'Ejecutando',stopped:'Detenido',error:'Error',support:'Cobertura del preview',help:'Calcula o llama a los programas del problema con Enter. Se simulan entradas, texto y dibujos CX II. Las operaciones no soportadas muestran su error y línea; no es un emulador completo de la calculadora.',keys:'Enter: aceptar · Esc: cancelar entrada · ↑/↓: desplazar salida',angle:'Ángulos (reinicia)',request:'Entrada del programa',viewLine:'Ver línea en editor'},
@@ -125,7 +125,7 @@ function open(initial,options={}) {
         const call=document.createElement('div');call.className='prgm-preview-call';call.textContent=row.entry;
         entry.append(call);
         for(const result of row.output||[{text:row.display||row.full||''}]){
-          const line=document.createElement('div');line.className='prgm-preview-output-row';line.textContent=result.text||'\u00a0';entry.append(line);
+          const line=document.createElement('div');line.className='prgm-preview-output-row';if(window.TnsCalculatorHistory)window.TnsCalculatorHistory.renderOutputLine(line,result);else line.textContent=result.text||'\u00a0';entry.append(line);
         }
         const finish=document.createElement('div');finish.className='prgm-preview-finish';finish.textContent=row.error?.message||(row.status==='done'?t.done:t.stopped);entry.append(finish);
       }
@@ -198,8 +198,12 @@ function open(initial,options={}) {
         let el=output.children[index];
         if(!el){el=document.createElement('div');output.append(el);}
         const text=row.text||'\u00a0', kind='prgm-preview-output-row '+row.kind;
-        if(el.textContent!==text)el.textContent=text;
-        if(el.className!==kind)el.className=kind;
+        const signature=JSON.stringify([text,row.segments]);
+        if(el.dataset.outputSignature!==signature){
+          el.className=kind;
+          if(window.TnsCalculatorHistory)window.TnsCalculatorHistory.renderOutputLine(el,row);else el.textContent=text;
+          el.dataset.outputSignature=signature;
+        }
       });
       renderedText=state.text;
     }

@@ -48,9 +48,10 @@
       return row;
     });
   }
-  function appendOutputLine(parent, row = {}) {
-    const line = document.createElement('div'); line.className = 'prgm-calculator-transcript-line';
+  function renderOutputLine(line, row = {}) {
+    line.replaceChildren();
     const segments = Array.isArray(row.segments) && row.segments.length ? row.segments : [{kind:row.math ? 'math' : 'text',text:String(row.text ?? '')}];
+    line.classList.toggle('prgm-output-math', segments.some(segment => segment.kind === 'math'));
     for (const segment of segments) {
       const span = document.createElement('span');
       if (segment.kind === 'math' && window.TnsMathTypeset) {
@@ -61,19 +62,23 @@
       line.append(span);
     }
     if (!line.textContent) line.append(document.createTextNode('\u00a0'));
-    parent.append(line); return line;
+    return line;
+  }
+  function appendOutputLine(parent, row = {}) {
+    const line = document.createElement('div'); line.className = 'prgm-calculator-transcript-line';
+    renderOutputLine(line,row);parent.append(line);return line;
   }
   function renderSource(parent, source = '') {
     source = String(source ?? '');
     if (!window.TnsMathTypeset) { parent.textContent = source; return; }
     parent.innerHTML = window.TnsMathTypeset.render(source);
     // Calculator history shows literal string quotes in both its input and
-    // return value. Disp is separate and deliberately renders plain text.
+    // return value. Quoted Disp text remains literal beside math segments.
     const literals = source.match(/"(?:(?:"")|\\.|[^"\\])*"/g) || [];
     for (const text of parent.querySelectorAll('mtext')) {
       const literal = literals.find(value => value.slice(1,-1) === text.textContent || value.slice(1,-1).replace(/""/g,'"') === text.textContent);
       if (literal) text.textContent = literal;
     }
   }
-  window.TnsCalculatorHistory = Object.freeze({parseRows,parseDraft,parseRichOutput,appendOutputLine,renderSource});
+  window.TnsCalculatorHistory = Object.freeze({parseRows,parseDraft,parseRichOutput,appendOutputLine,renderOutputLine,renderSource});
 })();
