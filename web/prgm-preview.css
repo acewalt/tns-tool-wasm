@@ -103,3 +103,7 @@
 [data-theme="dark"] .doctor-toolbar > #xml-prgm-preview-btn:hover:not(:disabled) {
   color: #fff;
 }
+
+/* Mixed Disp rows retain their text while mathematical cells grow vertically. */
+.prgm-preview-output-row.prgm-output-math,.prgm-calculator-transcript-line.prgm-output-math{white-space:nowrap;overflow-wrap:normal;max-width:100%;overflow-x:auto;overflow-y:hidden;padding-block:4px;line-height:normal}
+.prgm-output-math math{vertical-align:middle;margin-inline:2px;font:17px 'Cambria Math',serif}

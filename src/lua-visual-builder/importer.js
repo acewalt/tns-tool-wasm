@@ -1,9 +1,9 @@
 import {parse} from '../../vendor/luaparse/index.js';
-import {analyzeLuaIR} from './semantic-ir.js?v=20261128-source-reconstruction-v53';
-import {reconstructLegacyTemplate} from './legacy-template.js?v=20261128-source-reconstruction-v53';
-import {createProject,component,page,decodeProject,clone} from './model.js?v=20261128-source-reconstruction-v53';
-import {actionsToGraph} from './logic.js?v=20261128-source-reconstruction-v53';
-import {analyzeHelperDrawings} from './extended-analysis.js?v=20261128-source-reconstruction-v53';
+import {analyzeLuaIR} from './semantic-ir.js?v=20261128-superespace-builder-v54';
+import {reconstructLegacyTemplate} from './legacy-template.js?v=20261128-superespace-builder-v54';
+import {createProject,component,page,decodeProject,clone} from './model.js?v=20261128-superespace-builder-v54';
+import {actionsToGraph} from './logic.js?v=20261128-superespace-builder-v54';
+import {analyzeHelperDrawings} from './extended-analysis.js?v=20261128-superespace-builder-v54';
 
 // Analysis never evaluates Lua. Hybrid edits replace individual AST expression ranges
 // in the original chunk, so closures, upvalues, event registration and statement order stay intact.

@@ -1,7 +1,7 @@
 // Read-only projections. Graph geometry never changes application semantics.
-import {eventEntries,eventLabel,friendlyComponent} from './presentation.js?v=20261128-source-reconstruction-v53';
-import {eventContext} from './semantics.js?v=20261128-source-reconstruction-v53';
-import {analyzeLuaImport} from './importer.js?v=20261128-source-reconstruction-v53';
+import {eventEntries,eventLabel,friendlyComponent} from './presentation.js?v=20261128-superespace-builder-v54';
+import {eventContext} from './semantics.js?v=20261128-superespace-builder-v54';
+import {analyzeLuaImport} from './importer.js?v=20261128-superespace-builder-v54';
 
 export function projectRelationships(project,lang='en') {
  const nodes=[],edges=[],known=new Set();

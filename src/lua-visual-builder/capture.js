@@ -1,6 +1,6 @@
 import {parse} from '../../vendor/luaparse/index.js';
-import {component,page,createProject,clone} from './model.js?v=20261128-source-reconstruction-v53';
-import {projectFromImport} from './importer.js?v=20261128-source-reconstruction-v53';
+import {component,page,createProject,clone} from './model.js?v=20261128-superespace-builder-v54';
+import {projectFromImport} from './importer.js?v=20261128-superespace-builder-v54';
 import {bindCapturedComponents} from './captured-bindings.js';
 const methods=new Set(['drawString','drawRect','fillRect','drawLine','drawPolyLine','drawPolygon','fillPolygon','drawArc','fillArc','drawImage','setColorRGB','setFont','clipRect','setPen']);
 const children=n=>Object.entries(n||{}).filter(([k])=>!['loc','range','comments','globals'].includes(k)).flatMap(([,v])=>Array.isArray(v)?v.filter(x=>x?.type):v?.type?[v]:[]);
@@ -40,13 +40,14 @@ export function reconstructScreen(frame){
   else if(['fillRect','drawRect','drawLine'].includes(op.method)){c=component('Shape',Number(a[0])||0,Number(a[1])||0);Object.assign(c,{w:Math.max(4,Math.abs(Number(a[2])-(op.method==='drawLine'?c.x:0))||4),h:Math.max(4,Math.abs(Number(a[3])-(op.method==='drawLine'?c.y:0))||4),shape:op.method==='drawLine'?'line':'rectangle',color:op.method==='fillRect'?s.color:'#ffffff',foreground:s.color,text:''});}
   else if(op.method==='D2Editor'){c=component('Input',Number(a[1])||0,Number(a[2])||0);Object.assign(c,{value:String(a[0]),w:Math.max(4,Number(a[3])||100),h:Math.max(4,Number(a[4])||24)});status='Dynamic binding';}
   else if(op.method==='drawImage'){c=component('Image',Number(a[1])||0,Number(a[2])||0);status='Unsupported';}
-  if(c){c.captureBinding={operation:op.order,source:op.source,status,style:clone(s)};c.locked=true;out.push(c);}
+  if(c){const text=op.renderCommands?.find(command=>command.method==='fillText');if(text?.bounds&&op.method==='drawString'){Object.assign(c,text.bounds,{font:parseFloat(text.style.font.match(/([\d.]+)px/)?.[1])||c.font,italic:text.style.font.includes('italic')});c.w=Math.max(4,c.w);c.h=Math.max(8,c.h);}
+   c.captureBinding={operation:op.order,source:op.source,status,style:clone(s)};c.locked=true;out.push(c);}
  }
  return out.slice(0,200);
 }
 export function projectFromCapture(report,session){
  const p=projectFromImport(report);p.pages=[];const groups=new Map(),screenPages={};
- for(const screen of session.screens.slice(0,50)){const key=screen.group||screen.id;let pg=groups.get(key);if(!pg){pg=page(screen.name);pg.components=reconstructScreen(screen.frame);pg.captureThumbnail=screen.thumbnail;pg.captureGroup=key;groups.set(key,pg);p.pages.push(pg);}screenPages[screen.id]=pg.id;}
+ for(const screen of session.screens.slice(0,50)){const key=screen.group||screen.id;let pg=groups.get(key);if(!pg){pg=page(screen.name);pg.background='#ffffff';pg.components=reconstructScreen(screen.frame);pg.captureFrame=clone(screen.frame);pg.captureThumbnail=screen.thumbnail||screen.frame.thumbnail;delete pg.captureFrame.thumbnail;pg.captureGroup=key;groups.set(key,pg);p.pages.push(pg);}screenPages[screen.id]=pg.id;}
  if(!p.pages.length)throw Error('Capture at least one screen.');
  p.imported.metrics.sourceLinkedComponents=bindCapturedComponents(report.source||report.original,p.pages);
  p.startPage=p.pages[0].id;p.imported.mode='hybrid';p.imported.capture={format:session.format,version:1,screenPages,screens:session.screens.map(s=>({id:s.id,name:s.name,group:s.group,fingerprint:s.fingerprint})),transitions:clone(session.transitions||[])};return p;
