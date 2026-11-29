@@ -34,6 +34,8 @@ The **web edition** supports TNS/XML editing, selected program previews, ROM wor
 
 ## Lua Visual Builder
 
+Version **0.1.55** adds optional multipage capture, editable source-linked function diagrams and native components/events over imported Lua. Original code and document symbols are retained. [Read the validation results and conversion limits](docs/release-v0.1.55.md).
+
 Create TI-Nspire Lua applications visually from the Lua ScriptApp editor: drag components, build pages and navigation, configure formulas and events, edit labels with a double click, and connect typed logic nodes. V4 adds a beginner-friendly Logic workspace, synchronized Simple/Advanced modes, inline node controls, compact navigation graphs and voluntary Runtime Visual Capture for existing Lua. Static/helper analysis and captured source bindings preserve original code; imported appearance remains reviewable rather than claiming a complete automatic conversion. Split Code/Preview views and the searchable Program Overview help inspect larger projects. Design, the Widget Tree, Navigation and Lua share one event model. Preview runs actual Lua; export the project, Lua source, or a TNS document. Available locally in the web and Windows portable versions. Imported code may remain partly or entirely source-based; functional equivalence is not automatically certified. [Builder guide](docs/lua-visual-builder.md).
 
 V6 opens Logic in Advanced mode, adds typed input/output node creation and a Navigation destination picker, corrects socket and inline-editor geometry, and progressively reconstructs the original TNS Tool Lua templates into editable visual components and form logic. Original source and pending behavior are preserved for review. [V6 release details](docs/release-v0.1.52.md).

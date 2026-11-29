@@ -45,10 +45,10 @@ long λ
  const r=analyzeLuaImport(s);assert.equal(r.diagnostics.some(d=>d.severity==='error'),false,JSON.stringify(r.diagnostics));assert.equal(r.drawings.length,2);assert.equal(r.drawings[0].args[0],'á λ 🎮\nA7');
  assert.equal(r.drawings[1].args[0],'long λ\n');const p=projectFromImport(r);p.pages[0].components[0].text='λ 🎮\n"backslash\\"';const code=generateImportedLua(p,{metadata:false});assert.ok(!code.includes('\\u'));assert.equal(analyzeLuaImport(code).drawings[0].args[0],p.pages[0].components[0].text);
 });
-test('nonliteral source edits and unsupported geometry are rejected rather than ignored',()=>{
+test('nonliteral source edits are rejected and literal line coordinates are regenerated',()=>{
  const r=analyzeLuaImport('local x=15\nfunction on.paint(gc) gc:drawString("text",x,20,"top") gc:drawLine(1,2,50,70) end'),p=projectFromImport(r);
  p.pages[0].components[0].x++;assert.throws(()=>generateLua(p),/linked to original/);p.pages[0].components[0].x--;
- p.pages[0].components[1].x++;assert.throws(()=>generateLua(p),/not an editable source argument/);
+ p.pages[0].components[1].x++;assert.match(generateLua(p,{metadata:false}),/gc:drawLine\(2,2,50,70\)/);
 });
 test('button evidence is individually accepted; rectangles are never automatically made buttons',()=>{
  const s='function on.paint(gc) gc:fillRect(10,20,100,30) gc:drawRect(20,80,40,40) end\nfunction on.mouseDown(x,y) if x>=10 and x<=110 and y>=20 and y<=50 then print("hit") end end',r=analyzeLuaImport(s);

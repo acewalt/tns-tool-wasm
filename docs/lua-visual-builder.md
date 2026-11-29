@@ -5,6 +5,18 @@ Open a Lua ScriptApp, then choose **Edit → Lua Visual Builder** (also availabl
 The builder works locally in the web and portable applications. It generates a standalone Lua 5.1 ScriptApp using TI-Nspire API 2.0. The project is embedded in a Lua comment, so reopening generated Lua restores its visual model. `.tnsvb.json` exports provide an independent backup. The original Lua remains unchanged until **Apply to editor**. V3 also analyzes handwritten Lua and imports the parts it can map safely; it does not promise a complete reverse conversion of arbitrary programs.
 
 
+## 0.1.55: source-linked functions and hybrid applications
+
+Imported programs now have an **Original functions** workspace in Logic. Search for a function, inspect its real source fragments and edit supported literal/operator fields directly in the diagram. These are edits to original Lua AST ranges; unknown statements retain their actual code. Green connections describe data dependencies and dashed connections describe source structure. They are not a promise of complete executable graph conversion.
+
+Choose **Native events** to create Builder logic for new controls. Imported projects can add native components and pages without replacing original callbacks. Original editors regain visibility when returning from a native page. Native navigation may open added pages and use Back to return; an observed screen is not automatically a callable original state destination.
+
+**Capture more screens** retains previous source edits. Assisted discovery is optional: it runs an isolated preview with bounded time and screen count, sends the disclosed Enter event and records actual before/after screens. Manually navigate and capture additional states when necessary. Numeric state values alone do not become pages. Shared RGB/font/coordinate bindings require explicit confirmation.
+
+Coverage reports separate visual detection, editable arguments, actual source edits, native additions and observed transitions. Functions are never marked fully native or verified merely because their source runs. See [0.1.55 validation and limits](release-v0.1.55.md).
+
+The following sections describe earlier workspaces and their historical limitations; the source-linked function editor and hybrid additions above supersede the older blanket read-only restrictions.
+
 ## V6: precise interaction and progressive template conversion
 
 Logic opens in **Advanced** by default. Dragging from either an input or output opens a typed chooser: recommendations distinguish producers from consumers. The provisional wire stays anchored until confirmation or cancellation. Hovering a choice previews collision-aware placement. Creation and connection form one undo step.

@@ -1,0 +1,12 @@
+# TNS Tool Portable 0.1.55 — Hybrid Lua editing and multipage reconstruction
+
+- Discover multiple real screens during an optional, isolated capture session. Add captures to an existing hybrid project while keeping previous edits and component identities.
+- Add native Builder controls, pages and events to imported Lua. A private overlay dispatcher keeps original callbacks and editor focus separate; Back restores the original screen.
+- Open imported functions as compact, typed source-linked diagrams. Edit supported literals and arithmetic/comparison/Boolean operators in place. Export patches those AST ranges in the original Lua, preserving lexical scope, closures and multiple-return behavior.
+- Edit supported text, coordinates, line endpoints, RGB colors and font properties. Shared source bindings require confirmation and update all affected components consistently.
+- Overview groups large function inventories. Coverage distinguishes detected drawings, writable arguments, source edits, native events and observed transitions; it does not claim complete conversion.
+- Preserve document TI-BASIC symbols and calculator history/matrix rendering from 0.1.54. Browser resources and the Windows portable build are synchronized.
+
+Validation: regression suite; actual browser imports of ProbasMaster, SuperEspace and ABA Logique; two observed screens per fixture; text, position and operator edits; native button/page navigation and Back; generated Lua execution; TNS build/extract/reopen with original symbol tables preserved. ProbasMaster's original and edited input validation agree for `2+3`, `sqrt(4)`, `2^3` and malformed `bad(`. SuperEspace renders its matrices and restores typed history.
+
+Limits: this is progressive hybrid reconstruction, not a general Lua-to-nodes compiler. Source diagrams show AST structure/data dependencies, not a certified complete control-flow graph. Arbitrary source rewiring, dynamic geometry, images/polygons and editor lifecycle changes remain in original Lua. Captured screen recognition uses observed text anchors. An observed transition is evidence, not a callable destination: new native events may open native pages and return with Back; arbitrary original state navigation still requires its original event or source editing. Replaying events does not prove every path or physical-calculator behavior. Physical hardware execution has not been tested for this release.

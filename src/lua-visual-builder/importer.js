@@ -1,12 +1,15 @@
 import {parse} from '../../vendor/luaparse/index.js';
-import {analyzeLuaIR} from './semantic-ir.js?v=20261128-superespace-builder-v54';
-import {reconstructLegacyTemplate} from './legacy-template.js?v=20261128-superespace-builder-v54';
-import {createProject,component,page,decodeProject,clone} from './model.js?v=20261128-superespace-builder-v54';
-import {actionsToGraph} from './logic.js?v=20261128-superespace-builder-v54';
-import {analyzeHelperDrawings} from './extended-analysis.js?v=20261128-superespace-builder-v54';
+import {analyzeLuaIR} from './semantic-ir.js?v=20261128-lua-reconstruction-v55';
+import {reconstructLegacyTemplate} from './legacy-template.js?v=20261128-lua-reconstruction-v55';
+import {createProject,component,page,decodeProject,clone} from './model.js?v=20261128-lua-reconstruction-v55';
+import {actionsToGraph} from './logic.js?v=20261128-lua-reconstruction-v55';
+import {analyzeHelperDrawings} from './extended-analysis.js?v=20261128-lua-reconstruction-v55';
 
 // Analysis never evaluates Lua. Hybrid edits replace individual AST expression ranges
 // in the original chunk, so closures, upvalues, event registration and statement order stay intact.
+import {applySourcePatches} from './source-graph.js';
+import {composeHybridLua} from './hybrid-runtime.js';
+import {generateNativeLua} from './generator.js';
 const copy=clone;
 const name=n=>n?.type==='Identifier'?n.name:n?.type==='MemberExpression'?name(n.base)+n.indexer+n.identifier.name:n?.type==='IndexExpression'?name(n.base)+'[]':'';
 const children=n=>Object.entries(n||{}).filter(([k])=>!['loc','range','comments','globals'].includes(k)).flatMap(([,v])=>Array.isArray(v)?v.filter(x=>x&&typeof x.type==='string'):v&&typeof v.type==='string'?[v]:[]);
@@ -120,12 +123,17 @@ export function projectFromImport(report,{accepted=[]}={}){
 }
 export function generateImportedLua(p,{metadata=true}={}){
  const imported=p.imported,original=imported.original,patches=[];
- for(const pg of p.pages)for(const c of pg.components){const b=c.sourceBinding;if(!b)continue;const mapping=b.method==='drawString'?{text:0,x:1,y:2}:b.method==='drawLine'?{}:{x:0,y:1,w:2,h:3};
-  for(const[prop,index]of Object.entries(mapping)){if(c[prop]===b.initial[prop])continue;const arg=b.args[index];if(!arg?.literal&&!arg?.offset)throw Error(c.id+': '+prop+' is linked to original Lua state and cannot be replaced safely.');const value=typeof c[prop]==='number'?arg.value+c[prop]-b.initial[prop]:c[prop];patches.push({start:arg.start,end:arg.end,replacement:arg.offset?'('+original.slice(arg.start,arg.end)+')'+(c[prop]-b.initial[prop]>=0?'+':'')+String(c[prop]-b.initial[prop]):typeof value==='string'?quoteLua(value):String(value),component:c.id,property:prop,line:b.line});}
+ for(const pg of p.pages)for(const c of pg.components){const b=c.sourceBinding;if(!b)continue;const mapping=b.method==='drawString'?{text:0,x:1,y:2,...(b.initial.alignment!==undefined?{alignment:3}:{})}:{x:0,y:1,w:2,h:3};
+  for(const[prop,index]of Object.entries(mapping)){if(c[prop]===b.initial[prop])continue;const arg=b.args[index];if(!arg?.literal&&!arg?.offset&&!(arg?.sharedOffset&&b.sharedAccepted))throw Error(c.id+': '+prop+' is linked to original Lua state and cannot be replaced safely.');const offset=arg.offset||arg.sharedOffset,value=typeof c[prop]==='number'?arg.value+c[prop]-b.initial[prop]:c[prop];patches.push({start:arg.start,end:arg.end,replacement:offset?'('+original.slice(arg.start,arg.end)+')'+(c[prop]-b.initial[prop]>=0?'+':'')+String(c[prop]-b.initial[prop]):typeof value==='string'?quoteLua(value):String(value),component:c.id,property:prop,line:b.line});}
   for(const prop of ['x','y','w','h'])if(!(prop in mapping)&&c[prop]!==b.initial[prop])throw Error(c.id+': '+prop+' is not an editable source argument.');
-  for(const prop of ['type','foreground','color','font','bold','visible','parent'])if(c[prop]!==b.initial[prop])throw Error(c.id+': '+prop+' requires editing the original Lua; this import preserves native handlers.');
+  for(const [prop,args]of Object.entries(b.styles||{}))if(c[prop]!==b.initial[prop]){
+   if(args.some(a=>a.sharedCount>1)&&!b.sharedAccepted)throw Error('Confirm the shared style edit before changing '+prop);
+   let values;if(prop==='color'||prop==='foreground'){if(!/^#[0-9a-f]{6}$/i.test(c[prop]))throw Error('Invalid RGB color');values=[1,3,5].map(i=>parseInt(c[prop].slice(i,i+2),16));}else if(prop==='bold')values=[(c[prop]?'b':'')+(String(args[0].value).includes('i')?'i':'')||'r'];else {if(!Number.isFinite(c[prop])||c[prop]<1||c[prop]>255)throw Error('Invalid font size');values=[c[prop]];}
+   args.forEach((a,i)=>patches.push({start:a.start,end:a.end,replacement:typeof values[i]==='string'?quoteLua(values[i]):String(values[i]),component:c.id,property:prop}));
+  }
+  for(const prop of ['type','foreground','color','font','bold','visible','parent'])if(c[prop]!==b.initial[prop]&&!b.styles?.[prop])throw Error(c.id+': '+prop+' requires editing the original Lua; this import preserves native handlers.');
  }
- const unique=new Map();for(const patch of patches){const key=patch.start+':'+patch.end,previous=unique.get(key);if(previous&&previous.replacement!==patch.replacement)throw Error('Conflicting edits of a shared Lua source binding');unique.set(key,patch);}const sorted=[...unique.values()].sort((a,b)=>b.start-a.start);for(let i=1;i<sorted.length;i++)if(sorted[i].end>sorted[i-1].start)throw Error('Overlapping imported source edits');let out=original;for(const patch of sorted)out=out.slice(0,patch.start)+patch.replacement+out.slice(patch.end);
+ const out=composeHybridLua(applySourcePatches(original,[...patches,...(imported.semanticPatches||[])]),p,generateNativeLua);
  const header=metadata?'-- @tns-visual-builder:'+encodeURIComponent(JSON.stringify(p))+'\n':'';return header+out;
 }
 export function compareImported(p){const converted=generateImportedLua(p,{metadata:false}),original=p.imported.original;const a=original.split('\n'),b=converted.split('\n');return{original,converted,equivalence:'not-verified',changedLines:a.map((s,i)=>s===b[i]?null:{line:i+1,original:s,converted:b[i]??''}).filter(Boolean),mappings:p.pages.flatMap(pg=>pg.components.map(c=>({page:pg.id,component:c.id,line:c.sourceBinding?.line}))),diagnostics:p.imported.diagnostics};}
