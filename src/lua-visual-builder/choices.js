@@ -1,4 +1,4 @@
-import {NODE_TYPES,connectionError,socketType} from './logic.js?v=20261128-superespace-builder-v54';
+import {NODE_TYPES,connectionError,socketType} from './logic.js?v=20261128-lua-reconstruction-v55';
 
 // A connection intent has one fixed end. It is independent of pointer capture,
 // camera coordinates and the chooser DOM, and is used for both drag directions.

@@ -1,4 +1,4 @@
-import { IDENT, key, split, expressionTree, evaluate, evaluatePrgmExpression, createMathContext, formatPrgmValue, formatExpressionValue, normalizeTiMath, supportedMathFunctions, PrgmError } from './math.js?v=20261128-superespace-builder-v54';
+import { IDENT, key, split, expressionTree, evaluate, evaluatePrgmExpression, createMathContext, formatPrgmValue, formatExpressionValue, normalizeTiMath, supportedMathFunctions, PrgmError } from './math.js?v=20261128-lua-reconstruction-v55';
 import { TI_CATALOG_COMMAND_NAMES } from './catalog-functions.js';
 import {parseStoredTiValue} from './stored-values.js';
 import {captureExactTree} from './exact-format.js';

@@ -1,4 +1,4 @@
-import {evaluate,formatExpressionValue,formatPrgmValue} from './math.js?v=20261128-superespace-builder-v54';
+import {evaluate,formatExpressionValue,formatPrgmValue} from './math.js?v=20261128-lua-reconstruction-v55';
 
 // Disp may contain a symbolic matrix, e.g. [[x(b)-x(a)][y(b)-y(a)]].
 // Resolve numeric subexpressions without treating symbolic coordinates as Lua

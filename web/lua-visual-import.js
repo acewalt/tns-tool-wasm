@@ -1,6 +1,7 @@
-import {projectFromCapture} from '../src/lua-visual-builder/capture.js?v=20261128-superespace-builder-v54';
-import {generateLua} from '../src/lua-visual-builder/generator.js?v=20261128-superespace-builder-v54';
-import {analyzeLuaImport,projectFromImport,compareImported} from '../src/lua-visual-builder/importer.js?v=20261128-superespace-builder-v54';
+import {projectFromCapture} from '../src/lua-visual-builder/capture.js?v=20261128-lua-reconstruction-v55';
+import {exploreScreens} from '../src/lua-visual-builder/capture-merge.js';
+import {generateLua} from '../src/lua-visual-builder/generator.js?v=20261128-lua-reconstruction-v55';
+import {analyzeLuaImport,projectFromImport,compareImported} from '../src/lua-visual-builder/importer.js?v=20261128-lua-reconstruction-v55';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function diagnostic(message,lang){
  const t=(en,es,fr)=>lang==='es'?es:lang==='fr'?fr:en;
@@ -47,9 +48,10 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
  const notice=document.createElement('p');notice.className='muted';notice.dataset.conversionNotice='';
  notice.textContent=t('Create visual project runs an isolated preview and reconstructs its actual screen. Original functions, events and calculations stay in Lua. Capture more screens to edit other states.','Crear proyecto visual ejecuta un preview aislado y reconstruye su pantalla real. Las funciones, eventos y cálculos originales se conservan en Lua. Captura más pantallas para editar otros estados.','Créer le projet visuel exécute un aperçu isolé et reconstruit son écran réel. Les fonctions, événements et calculs restent en Lua. Capturez d’autres écrans pour modifier les autres états.');
  diagnosticPanel.after(notice);
+ const assisted=document.createElement('label');assisted.className='lvb-inline';assisted.innerHTML='<input type="checkbox" data-assisted-discovery>'+t('Discover keyboard screens: send Enter once in the isolated preview (8 s limit).','Descubrir pantallas: enviar Enter una vez al preview aislado (límite 8 s).','Découvrir les écrans : envoyer Entrée une fois dans l’aperçu isolé (limite 8 s).');notice.after(assisted);
  async function startOriginal(){
    if(originalRuntime)return originalRuntime;
-   const slot=host.querySelector('[data-import-preview]');slot.innerHTML='<iframe title="Original Lua preview" src="./web/lua-layout-frame.html?v=20261128-superespace-builder-v54"></iframe><p></p>';
+   const slot=host.querySelector('[data-import-preview]');slot.innerHTML='<iframe title="Original Lua preview" src="./web/lua-layout-frame.html?v=20261128-lua-reconstruction-v55"></iframe><p></p>';
    originalRuntime=await onPreview(report.source,slot.querySelector('iframe'),slot.querySelector('p'),{capture:{maxMs:120000,maxOperations:250000,maxFrames:300,sampleMs:400}});
    if(!originalRuntime?.captureScreen)throw Error(t('The original preview could not start.','No se pudo iniciar el preview original.','L’aperçu original n’a pas démarré.'));
    reconstruct.disabled=false;return originalRuntime;
@@ -71,7 +73,8 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
      const error=host.querySelector('[data-import-preview] iframe')?.contentDocument?.querySelector('[role=alert]')?.textContent;
      if(error)throw Error(error);
      if(!frame?.operations?.some(op=>op.renderCommands?.length||op.method==='D2Editor'))throw Error(t('No visible screen was captured. Use Visual Capture to navigate the original first.','No se capturó una pantalla visible. Usa Captura visual para navegar primero por el original.','Aucun écran visible capturé. Naviguez d’abord dans la capture visuelle.'));
-     const session={format:'tns-lua-capture-session',version:1,screens:[{id:'current',name:t('Current screen','Pantalla actual','Écran actuel'),frame,thumbnail:frame.thumbnail}],transitions:[]};
+     const session={format:'tns-lua-capture-session',version:1,original:report.source,screens:[{id:'current',name:t('Current screen','Pantalla actual','Écran actuel'),frame,thumbnail:frame.thumbnail}],transitions:[]};
+     if(assisted.querySelector('input').checked){const observed=await exploreScreens(controller,{steps:[{type:'enterKey'}],sendEvent:e=>controller.sendEvent(e.type)});if(observed.screens.length){session.screens=observed.screens;session.transitions=observed.transitions;}}
      const project=projectFromCapture(report,session);project.imported.accepted=[...accepted];
      onCreate(project);
    }catch(error){notice.textContent=error.message;onError(error);}
@@ -85,5 +88,5 @@ export function mountImportComparison(host,{project,lang,startPreview,onError}){
  const t=(en,es,fr)=>lang==='es'?es:lang==='fr'?fr:en;let diff;try{if(project.reconstruction){const original=project.reconstruction.original,converted=generateLua(project,{metadata:false}),a=original.split('\n'),b=converted.split('\n');diff={original,converted,changedLines:Array.from({length:Math.max(a.length,b.length)},(_,i)=>a[i]===b[i]?null:{line:i+1,original:a[i]||'',converted:b[i]||''}).filter(Boolean),mappings:project.pages.flatMap(pg=>pg.components.map(c=>({page:pg.name,component:c.text||c.type,line:c.semanticOrigin?.line||c.captureBinding?.source?.line||'?'}))),diagnostics:[{message:project.reconstruction.notice},...project.reconstruction.pending.map(v=>({message:v.reason}))]};}else diff=compareImported(project);}catch(e){onError(e);return;}
  host.innerHTML=`<section class="lvb-wide lvb-import-comparison"><div class="lvb-codebar"><b>${t('Original / Converted','Original / Convertido','Original / Converti')}</b><span>${t('Functional equivalence not verified','Equivalencia funcional sin verificar','Équivalence fonctionnelle non vérifiée')}</span></div><div class="lvb-compare-columns">${['original','converted'].map(k=>`<article><header>${k==='original'?t('Original Lua','Lua original','Lua original'):t('Converted Lua','Lua convertido','Lua converti')}<button data-compare-preview="${k}">${t('Run preview','Ejecutar preview','Exécuter l’aperçu')}</button></header><pre data-source="${k}" tabindex="0"></pre><div data-frame="${k}"></div></article>`).join('')}</div><details open><summary>${diff.changedLines.length} ${t('changed lines','líneas modificadas','lignes modifiées')}</summary><div class="lvb-diff-list">${diff.changedLines.map(d=>'<div>L'+d.line+'<del>'+esc(d.original)+'</del><ins>'+esc(d.converted)+'</ins></div>').join('')||t('No source changes.','Sin cambios en el código.','Aucun changement.')}</div></details><details><summary>${t('Source mapping','Correspondencia con el código','Correspondance source')}</summary>${diff.mappings.map(m=>'<div>L'+m.line+' → '+esc(m.component)+' · '+esc(m.page)+'</div>').join('')}</details><div class="lvb-import-diagnostics">${(diff.diagnostics||[]).map(d=>'<p>'+esc(diagnostic(d.message,lang))+'</p>').join('')}</div></section>`;
  for(const k of ['original','converted']){const pre=host.querySelector('[data-source='+k+']');pre.textContent=diff[k];pre.onscroll=()=>{const other=host.querySelector('[data-source='+(k==='original'?'converted':'original')+']');other.scrollTop=pre.scrollTop;};}
- host.querySelectorAll('[data-compare-preview]').forEach(b=>b.onclick=()=>{const k=b.dataset.comparePreview,slot=host.querySelector('[data-frame='+k+']');slot.innerHTML='<iframe title="'+k+' Lua" src="./web/lua-layout-frame.html?v=20261128-superespace-builder-v54"></iframe><p></p>';startPreview(slot.querySelector('iframe'),slot.querySelector('p'),false,diff[k]);});
+ host.querySelectorAll('[data-compare-preview]').forEach(b=>b.onclick=()=>{const k=b.dataset.comparePreview,slot=host.querySelector('[data-frame='+k+']');slot.innerHTML='<iframe title="'+k+' Lua" src="./web/lua-layout-frame.html?v=20261128-lua-reconstruction-v55"></iframe><p></p>';startPreview(slot.querySelector('iframe'),slot.querySelector('p'),false,diff[k]);});
 }

@@ -31,6 +31,13 @@
           finally { if (!disposed) window.addEventListener('tns-document-variables-change', onVariablesChange); }
         },
         getCapture:()=>runtime?.getCapture?.(),
+        sendEvent:(name,args=[])=>{
+          if(disposed)throw Error('Preview is closed');
+          if(name==='charIn')return runtime.charIn(String(args[0]??''));
+          if(['mouseDown','mouseMove','mouseUp'].includes(name))return runtime.pointerEvent(name,...args);
+          if(!['enterKey','escapeKey','tabKey','arrowUp','arrowDown','arrowLeft','arrowRight','backspaceKey','clearKey'].includes(name))throw Error('Unsupported preview event: '+name);
+          return runtime.callEvent(name);
+        },
         captureScreen:()=>{const snapshot=runtime?.captureScreen?.();return snapshot?{...snapshot,thumbnail:canvas.toDataURL('image/png')}:null;},
         pauseCapture:value=>runtime?.pauseCapture?.(value),
         inspectAt:(x,y)=>options.onInspect?.(x,y),
@@ -82,7 +89,7 @@
         window.TnsTiPreviewFontCalibration?.install(); window.TnsTiPreviewPerformance?.install();
         let code=options.code,capture=options.capture;
         // Attribute original source before CAS adapters prepend their own helpers.
-        if(capture){const {instrumentCaptureSource}=await import('../src/lua-visual-builder/capture.js?v=20261128-superespace-builder-v54');const prepared=instrumentCaptureSource(code);code=prepared.code;capture={...capture,prepared};}
+        if(capture){const {instrumentCaptureSource}=await import('../src/lua-visual-builder/capture.js?v=20261128-lua-reconstruction-v55');const prepared=instrumentCaptureSource(code);code=prepared.code;capture={...capture,prepared};}
         runtime = await createLuaJsPreviewRuntime(code, canvas.getContext('2d'), canvas, log, options.symbols, capture);
         if (disposed) { runtime.close(); return controller; }
         runtime.boot();

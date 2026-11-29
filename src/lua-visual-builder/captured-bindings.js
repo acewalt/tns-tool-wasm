@@ -1,6 +1,7 @@
 import {parse} from '../../vendor/luaparse/index.js';
-import {astChildren,luaLiteral} from './semantic-ir.js?v=20261128-superespace-builder-v54';
-import {clone} from './model.js?v=20261128-superespace-builder-v54';
+import {astChildren,luaLiteral} from './semantic-ir.js?v=20261128-lua-reconstruction-v55';
+import {clone} from './model.js?v=20261128-lua-reconstruction-v55';
+import {bindCapturedStyles} from './style-bindings.js';
 
 // Runtime evidence supplies actual coordinates, including class/helper drawing.
 // AST ranges supply reversible edits. Neither alone proves a widget's behavior.
@@ -19,13 +20,13 @@ export function bindCapturedComponents(source, pages) {
   let editable=0;
   for(const pg of pages)for(const c of pg.components){
     const capture=c.captureBinding,call=calls.get(capture?.source?.start),method=capture?.source?.method||call?.base?.identifier?.name;
-    if(!call || !['drawString','fillRect','drawRect'].includes(method))continue;
+    if(!call || !['drawString','fillRect','drawRect','drawLine'].includes(method))continue;
     const args=call.arguments.map(arg),coordinates=method==='drawString'?[1,2]:[0,1,2,3];
     // One helper may draw dozens of rows. Moving its shared source expression
     // must not silently move every row when the user selects just one of them.
     const shared=occurrences.get(call.range[0])>1;
     for(const i of coordinates)if(args[i]){
-      if(shared)args[i].literal=false;
+      if(shared){args[i].literal=false;args[i].sharedOffset=true;args[i].sharedCount=occurrences.get(call.range[0]);}
       else if(!args[i].literal)args[i].offset=true;
     }
     if(shared&&method==='drawString'&&args[0]?.literal)args[0].literal=false;
@@ -36,9 +37,12 @@ export function bindCapturedComponents(source, pages) {
       if(candidates.length===1)args[0]=arg(candidates[0]);
     }
     const editableArgs=method==='drawString'?[0,1,2]:coordinates;
-    if(!editableArgs.some(i=>args[i]?.literal||args[i]?.offset))continue;
-    c.locked=false;c.sourceBinding={method,args,initial:clone(c),line:call.loc.start.line};
+    if(!editableArgs.some(i=>args[i]?.literal||args[i]?.offset||args[i]?.sharedOffset))continue;
+    const properties=Object.fromEntries(Object.entries(method==='drawString'?{text:0,x:1,y:2,alignment:3}:{x:0,y:1,w:2,h:3}).filter(([,i])=>args[i]).map(([k,i])=>[k,args[i]]));
+    if(method==='drawString'&&args[3]?.literal)c.alignment=args[3].value;
+    c.locked=!editableArgs.some(i=>args[i]?.literal||args[i]?.offset);c.sourceBinding={method,args,properties,sharedCount:Math.max(1,...args.map(a=>a?.sharedCount||1)),initial:clone(c),line:call.loc.start.line};
     capture.status='Source linked';editable++;
   }
+  bindCapturedStyles(pages,calls,arg);
   return editable;
 }
