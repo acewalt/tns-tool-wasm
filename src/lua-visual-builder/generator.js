@@ -1,11 +1,14 @@
-import {validateProject} from './model.js?v=20261128-superespace-builder-v54';
-import {compileExpression as expr,luaString as q,luaValue} from './expressions.js?v=20261128-superespace-builder-v54';
-import {graphToActions} from './logic.js?v=20261128-superespace-builder-v54';
-import {runtimeLua} from './runtime.js?v=20261128-superespace-builder-v54';
-import {migrateProject,projectDiagnostics} from './semantics.js?v=20261128-superespace-builder-v54';
-import {generateImportedLua} from './importer.js?v=20261128-superespace-builder-v54';
+import {validateProject} from './model.js?v=20261128-lua-reconstruction-v55';
+import {compileExpression as expr,luaString as q,luaValue} from './expressions.js?v=20261128-lua-reconstruction-v55';
+import {graphToActions} from './logic.js?v=20261128-lua-reconstruction-v55';
+import {runtimeLua} from './runtime.js?v=20261128-lua-reconstruction-v55';
+import {migrateProject,projectDiagnostics} from './semantics.js?v=20261128-lua-reconstruction-v55';
+import {generateImportedLua} from './importer.js?v=20261128-lua-reconstruction-v55';
 export function generateLua(project,{metadata=true,debug=false}={}) {
   if(project.imported)return generateImportedLua(project,{metadata});
+  return generateNativeLua(project,{metadata,debug});
+}
+export function generateNativeLua(project,{metadata=true,debug=false}={}) {
   project=migrateProject(project);
   const errors=validateProject(project);if(errors.length)throw Error(errors.join('\n'));
   const refs=projectDiagnostics(project).filter(d=>d.severity==='error');if(refs.length)throw Error(refs.map(d=>d.key+' / '+(d.node||'')+': '+d.message).join('\n'));

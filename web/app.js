@@ -2,7 +2,7 @@ const statusEl = document.querySelector("#runtime-status");
 const logEl = document.querySelector("#log");
 const startupLoaderEl = document.querySelector("#startup-loader");
 let startupLoaderCloseTimer = null;
-const SOURCE_VERSION = "20261128-superespace-builder-v54";
+const SOURCE_VERSION = "20261128-lua-reconstruction-v55";
 
 function setRuntimeStatus(message, state = "loading") {
   if (statusEl) {
@@ -8509,7 +8509,7 @@ function showLuaEditor(item) {
   const openVisualBuilder = async () => {
     editMenuPanel.hidden = true;
     try {
-      const { openLuaVisualBuilder } = await import('./lua-visual-builder.js?v=20261128-superespace-builder-v54');
+      const { openLuaVisualBuilder } = await import('./lua-visual-builder.js?v=20261128-lua-reconstruction-v55');
       await openLuaVisualBuilder({
         language: document.documentElement.lang, editor, item,
         symbols: await loadLuaPreviewSymbols(item, editor.value),
@@ -12549,8 +12549,8 @@ async function loadLuaJsRuntimeSources() {
 
 async function createLuaJsPreviewRuntime(code, ctx, canvas, logEl, symbols = {}, captureOptions = null) {
   let visualCapture=null,captureSource=null,canvasCapture=null;
-  if(captureOptions){const {captureCanvasContext}=await import('../src/lua-visual-builder/capture-rendering.js?v=20261128-superespace-builder-v54');canvasCapture=captureCanvasContext(ctx);ctx=canvasCapture.context;}
-  if(captureOptions){const api=await import('../src/lua-visual-builder/capture.js?v=20261128-superespace-builder-v54');captureSource=captureOptions.prepared||api.instrumentCaptureSource(code);visualCapture=api.createCaptureRecorder({sites:captureSource.sites,...captureOptions});if(!captureOptions.prepared)code=captureSource.code;}
+  if(captureOptions){const {captureCanvasContext}=await import('../src/lua-visual-builder/capture-rendering.js?v=20261128-lua-reconstruction-v55');canvasCapture=captureCanvasContext(ctx);ctx=canvasCapture.context;}
+  if(captureOptions){const api=await import('../src/lua-visual-builder/capture.js?v=20261128-lua-reconstruction-v55');captureSource=captureOptions.prepared||api.instrumentCaptureSource(code);visualCapture=api.createCaptureRecorder({sites:captureSource.sites,...captureOptions});if(!captureOptions.prepared)code=captureSource.code;}
   const { installLuaDocumentBindings, toLuaDocumentValue } = await import('../src/lua/document-symbols.js?v=20261112-widgets-v39');
   const [{ installLuaStringPatterns }, { installLuaStandardLibrary }] = await Promise.all([
     import('../src/lua/string-patterns.js?v=20261120-lua-compat-v45'),

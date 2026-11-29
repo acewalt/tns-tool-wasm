@@ -1,9 +1,9 @@
 // Shared, DOM-free TI-BASIC text and CX II graphics preview.
-import { IDENT, key, PrgmError, fail, number, truth, split, expressionTree, evaluate, createMathContext, formatPrgmValue, formatExpressionValue, normalizeTiMath, evaluatePrgmExpression } from './math.js?v=20261128-superespace-builder-v54';
+import { IDENT, key, PrgmError, fail, number, truth, split, expressionTree, evaluate, createMathContext, formatPrgmValue, formatExpressionValue, normalizeTiMath, evaluatePrgmExpression } from './math.js?v=20261128-lua-reconstruction-v55';
 import {PrgmDrawing, isDrawingCommand} from './drawing.js?v=20261105-sonar-runtime-v32';
 import {captureExactTree} from './exact-format.js';
-import {displayExpression} from './display-expression.js?v=20261128-superespace-builder-v54';
-export { PrgmError, formatPrgmValue, evaluatePrgmExpression } from './math.js?v=20261128-superespace-builder-v54';
+import {displayExpression} from './display-expression.js?v=20261128-lua-reconstruction-v55';
+export { PrgmError, formatPrgmValue, evaluatePrgmExpression } from './math.js?v=20261128-lua-reconstruction-v55';
 const routineHeader=/^Define\s+(?:(?:LibPub|LibPriv)\s+)?([\p{L}_][\p{L}\p{N}_]*)\(([^)]*)\)\s*=\s*(Prgm|Func)?$/iu;
 export function compilePrgm(source) {
   const statements=[];

@@ -1,6 +1,6 @@
-import {icon,iconButton} from './lua-visual-ui.js?v=20261128-superespace-builder-v54';
-import {template,createProject} from '../src/lua-visual-builder/model.js?v=20261128-superespace-builder-v54';
-import {renderPageThumbnail} from './lua-visual-designer.js?v=20261128-superespace-builder-v54';
+import {icon,iconButton} from './lua-visual-ui.js?v=20261128-lua-reconstruction-v55';
+import {template,createProject} from '../src/lua-visual-builder/model.js?v=20261128-lua-reconstruction-v55';
+import {renderPageThumbnail} from './lua-visual-designer.js?v=20261128-lua-reconstruction-v55';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const templates=[
  ['blank','Blank app','Aplicación vacía','Application vide','General','Start from a clean screen.','Empieza con una pantalla vacía.','Commencez avec un écran vide.'],
