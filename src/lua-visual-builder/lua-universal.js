@@ -313,3 +313,25 @@ export function saveUniversalLua(project,m){
  if(generated!==source)throw Error('Structural patch did not reproduce the edited program');
  project.imported.semanticPatches=patches;return generated;
 }
+
+
+// Resolve an original source range into the edited syntax graph only when its
+// boundaries remain unambiguous. A deleted/replaced enclosing region cannot be
+// guessed from the captured text or a stale line number.
+export function findSyntaxNodeForOriginalRange(model,range){
+ if(!Number.isInteger(range?.start)||!Number.isInteger(range?.end)||range.start>=range.end)return null;
+ let pos=0,starts=[],ends=[];
+ for(const piece of model.pieces){
+  if(piece.text===undefined){
+   if(range.start>=piece.start&&range.start<piece.end)starts.push(pos+range.start-piece.start);
+   if(range.end>piece.start&&range.end<=piece.end)ends.push(pos+range.end-piece.start);
+  }
+  pos+=pieceLength(piece);
+ }
+ if(starts.length!==1||ends.length!==1||starts[0]>=ends[0])return null;
+ const start=starts[0],end=ends[0];
+ // Prefer an exact match, including the core of a grouped expression.
+ const nodes=Object.values(model.nodes);
+ const exact=nodes.find(n=>n.start===start&&n.end===end)||nodes.find(n=>model.origins[n.id]?.coreStart===start&&model.origins[n.id]?.coreEnd===end);
+ return exact?.id||null;
+}
