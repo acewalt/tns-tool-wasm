@@ -110,6 +110,29 @@ function scalarLiteral(n){
  return raw;
 }
 const isPrefix=n=>['Identifier','MemberExpression','IndexExpression',...call].includes(n.type)||n.grouped;
+// Syntax validity alone is not enough: a lost parenthesis can turn two
+// statements into one call or alter the number of returned values. Compare
+// the reparsed grammar against the actual edited sockets before accepting.
+function verifyStructure(model,ast){
+ const stack=[{id:model.root,ast,arity:false}];
+ while(stack.length){
+  const {id,ast:n,arity}=stack.pop(),m=model.nodes[id];
+  const type=['LogicalExpression','BinaryExpression'].includes(m.type)?(['and','or'].includes(m.fields.operator)?'LogicalExpression':'BinaryExpression'):m.type;
+  if(!n||n.type!==type)throw Error('Generated Lua changes the requested syntax at '+m.type);
+  if(m.fields.name!==undefined&&m.fields.name!==n.name||m.fields.literal!==undefined&&m.fields.literal!==n.raw||m.fields.operator!==undefined&&m.fields.operator!==n.operator||m.fields.indexer!==undefined&&m.fields.indexer!==n.indexer||m.fields.local!==undefined&&m.fields.local!==!!n.isLocal)throw Error('Generated Lua changes a node field at '+m.type);
+  if(arity&&[...call,'VarargLiteral'].includes(m.type)&&m.grouped!==!!n.parens?.length)throw Error('Generated Lua changes multiple-return grouping');
+  for(const s of nodeSockets(m)){
+   const value=m.slots[s.name],actual=n[s.name];
+   if(s.list){
+    if(!Array.isArray(actual)||actual.length!==value.length)throw Error('Generated Lua changes list '+s.name);
+    for(let i=0;i<value.length;i++)stack.push({id:value[i],ast:actual[i],arity:s.role==='expression[]'&&i===value.length-1});
+   }else if(value){
+    if(!actual)throw Error('Generated Lua loses socket '+s.name);
+    stack.push({id:value,ast:actual,arity:m.type==='TableValue'&&s.name==='value'});
+   }else if(actual)throw Error('Generated Lua adds unexpected socket '+s.name);
+  }
+ }
+}
 function compileTree(m){
  validateGraph(m);const dirty=[];
  function emit(id,collect=true){
@@ -166,7 +189,7 @@ function compileTree(m){
  }
  const source=emit(m.root);
  // Reparse the entire result. Check the actual grammar, not just node types.
- parse(source,opts);
+ verifyStructure(m,parse(source,opts));
  return {source,dirty};
 }
 export function compileLuaSyntaxGraph(m){return compileTree(m).source;}
