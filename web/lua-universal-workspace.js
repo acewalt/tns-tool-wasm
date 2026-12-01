@@ -1,8 +1,8 @@
-import {openUniversalLua,saveUniversalLua,compileLuaSyntaxGraph,nodeSockets,socketTypes,insertSyntaxNode,removeSyntaxNode,moveSyntaxNode,replaceSyntaxNode,duplicateSyntaxNode} from '../src/lua-visual-builder/lua-universal.js';
+import {findSyntaxNodeForOriginalRange,openUniversalLua,saveUniversalLua,compileLuaSyntaxGraph,nodeSockets,socketTypes,insertSyntaxNode,removeSyntaxNode,moveSyntaxNode,replaceSyntaxNode,duplicateSyntaxNode} from '../src/lua-visual-builder/lua-universal.js';
 
 // Local draft only. The existing Builder commit function checks generated Lua,
 // Design bindings, size limits and Undo/Redo when the user applies it.
-export function mountUniversalWorkspace(host,{project,lang='en',onSave,onError}){
+export function mountUniversalWorkspace(host,{project,lang='en',onSave,onError,focusRange,callRange}){
  const t=(en,es,fr)=>lang==='es'?es:lang==='fr'?fr:en;
  let model;try{model=openUniversalLua(project);}catch(e){onError(e);return;}
  const modal=document.createElement('dialog');modal.className='lvb-structural-dialog lvb-universal-dialog';host.append(modal);
@@ -18,7 +18,9 @@ export function mountUniversalWorkspace(host,{project,lang='en',onSave,onError})
  const crumb=create('div',modal,undefined,'lvb-structural-tools'),layout=create('div',modal,undefined,'lvb-universal-layout'),sidebar=create('aside',layout),editor=create('section',layout);
  const details=create('details',modal);create('summary',details,t('Generated Lua preview','Vista previa del Lua generado','Aperçu Lua généré'));const preview=create('pre',details);
  const status=create('p',modal,'','lvb-structural-status');status.setAttribute('role','status');const footer=create('footer',modal,undefined,'lvb-structural-tools');
- let focus=model.root,page=0,clipboard=null,dragId=null,apply;const socketPages=new Map();
+ const initialFocus=focusRange?findSyntaxNodeForOriginalRange(model,focusRange)||findSyntaxNodeForOriginalRange(model,callRange):null;
+ let focus=initialFocus||model.root,page=0,clipboard=null,dragId=null,apply;const socketPages=new Map();
+ if(focusRange&&!initialFocus)create('p',modal,t('The original binding was structurally changed. Locate its current expression in the generated program.','El vínculo original cambió estructuralmente. Localiza su expresión actual en el programa generado.','Le lien original a changé. Retrouvez son expression dans le programme généré.'));
  const refresh=()=>{try{const code=compileLuaSyntaxGraph(model);preview.textContent=code;status.textContent=t('Lua syntax valid. Runtime behavior still needs testing.','Sintaxis Lua válida. El comportamiento requiere pruebas de ejecución.','Syntaxe Lua valide. Le comportement doit être testé.');apply.disabled=false;}catch(e){status.textContent=e.message;apply.disabled=true;}};
  const redraw=()=>{draw();refresh();};
  const select=id=>{if(!model.nodes[id])return;focus=id;draw();};
