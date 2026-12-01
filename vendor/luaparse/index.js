@@ -2140,9 +2140,11 @@ const exports = {}; const module = {exports};
         if (options.scope) attachScope(base, scopeHasName(name));
         lvalue = true;
       } else if ('(' === token.value) {
+        var groupingStart = token.range[0];
         next();
         base = parseExpectedExpression(flowContext);
         expect(')');
+        if (options.preserveParens) (base.parens || (base.parens = [])).push([groupingStart, previousToken.range[1]]);
         lvalue = false;
       } else {
         return unexpected(token);
@@ -2516,9 +2518,12 @@ const exports = {}; const module = {exports};
       base = parseIdentifier();
       // Set the parent scope.
       if (options.scope) attachScope(base, scopeHasName(name));
-    } else if (consume('(')) {
+    } else if ('(' === token.value) {
+      var groupingStart = token.range[0];
+      next();
       base = parseExpectedExpression(flowContext);
       expect(')');
+      if (options.preserveParens) (base.parens || (base.parens = [])).push([groupingStart, previousToken.range[1]]);
     } else {
       return null;
     }
