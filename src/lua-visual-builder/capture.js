@@ -46,11 +46,21 @@ export function reconstructScreen(frame){
  return out.slice(0,200);
 }
 export function projectFromCapture(report,session){
- const p=projectFromImport(report);p.pages=[];const groups=new Map(),screenPages={};
- for(const screen of session.screens.slice(0,50)){const key=screen.group||screen.id;let pg=groups.get(key);if(!pg){pg=page(screen.name);pg.background='#ffffff';pg.components=reconstructScreen(screen.frame);pg.captureFrame=clone(screen.frame);pg.captureThumbnail=screen.thumbnail||screen.frame.thumbnail;delete pg.captureFrame.thumbnail;pg.captureGroup=key;groups.set(key,pg);p.pages.push(pg);}screenPages[screen.id]=pg.id;}
- if(!p.pages.length)throw Error('Capture at least one screen.');
+ if(!Array.isArray(session.screens)||!session.screens.length)throw Error('Capture at least one screen.');
+ if(session.screens.length>300)throw Error('Maximum 300 captured screens.');
+ const p=projectFromImport(report);p.pages=[];const groups=new Map(),screenPages=new Map(),screens=[];
+ for(const screen of session.screens){
+  if(typeof screen.id!=='string'||!screen.id||screenPages.has(screen.id)||!Array.isArray(screen.frame?.operations))throw Error('Duplicate or invalid capture screen.');
+  const key=screen.group||screen.id;let pg=groups.get(key);
+  if(!pg){
+   if(groups.size>=50)throw Error('Maximum 50 captured page groups; group related screens or capture fewer pages.');
+   pg=page(screen.name);pg.background='#ffffff';pg.components=reconstructScreen(screen.frame);pg.captureFrame=clone(screen.frame);pg.captureThumbnail=screen.thumbnail||screen.frame.thumbnail;delete pg.captureFrame.thumbnail;pg.captureGroup=key;groups.set(key,pg);p.pages.push(pg);
+  }
+  screenPages.set(screen.id,pg.id);
+  screens.push({id:screen.id,name:screen.name,group:key,fingerprint:screenFingerprint(screen.frame),...(screen.evidence?{evidence:screen.evidence}:{}),...(Array.isArray(screen.path)?{path:clone(screen.path)}:{})});
+ }
  p.imported.metrics.sourceLinkedComponents=bindCapturedComponents(report.source||report.original,p.pages);
- p.startPage=p.pages[0].id;p.imported.mode='hybrid';p.imported.capture={format:session.format,version:1,screenPages,screens:session.screens.map(s=>({id:s.id,name:s.name,group:s.group,fingerprint:s.fingerprint})),transitions:clone(session.transitions||[])};return p;
+ p.startPage=p.pages[0].id;p.imported.mode='hybrid';p.imported.capture={format:session.format,version:1,screenPages:Object.fromEntries(screenPages),screens,transitions:clone((session.transitions||[]).filter(t=>screenPages.has(t.from)&&screenPages.has(t.to)))};return p;
 }
 export function nativePageFromCapture(frame,name='Captured page'){
  const pg=page(name);pg.components=reconstructScreen(frame).filter(c=>c.type!=='Image').map(c=>{c.locked=false;c.captureBinding.status='Needs review';return c;});return pg;
