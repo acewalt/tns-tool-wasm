@@ -96,7 +96,7 @@ export function setSourceField(project,field,value){
 export function applySourcePatches(original,patches){
  const unique=new Map(),wraps=new Map();
  for(const p of patches){
-  if(!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end>original.length||p.start>=p.end||typeof p.replacement!=='string')throw Error('Invalid source binding');
+  if(!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end>original.length||(p.start>p.end||p.start===p.end&&p.kind!=='structure-insert')||typeof p.replacement!=='string')throw Error('Invalid source binding');
   const key=p.start+':'+p.end;if(unique.has(key)&&unique.get(key).replacement!==p.replacement)throw Error('Conflicting shared source edits');unique.set(key,p);
   if(p.wrap!==undefined){
    if(p.kind!=='operator'||!Array.isArray(p.wrap)||p.wrap.length!==3)throw Error('Invalid operator grouping');
@@ -106,16 +106,16 @@ export function applySourcePatches(original,patches){
    }
   }
  }
- const list=[...unique.values()].sort((a,b)=>a.start-b.start);
+ const list=[...unique.values()].sort((a,b)=>a.start-b.start||a.end-b.end);
  for(let i=1;i<list.length;i++)if(list[i].start<list[i-1].end)throw Error('Overlapping source edits; reset the enclosing expression before editing its child');
  const events=new Map();
- const at=pos=>{if(!events.has(pos))events.set(pos,{open:0,close:0,patch:null});return events.get(pos);};
+ const at=pos=>{if(!events.has(pos))events.set(pos,{open:0,close:0,insert:'',patch:null});return events.get(pos);};
  for(const [start,end]of wraps.values()){at(start).open++;at(end).close++;}
- for(const p of list)at(p.start).patch=p;
+ for(const p of list)if(p.start===p.end)at(p.start).insert=p.replacement;else at(p.start).patch=p;
  let cursor=0;const parts=[];
  for(const [pos,event]of [...events].sort((a,b)=>a[0]-b[0])){
   if(pos<cursor)throw Error('Operator grouping overlaps a source edit; reset the enclosing expression before editing its child');
-  parts.push(original.slice(cursor,pos),')'.repeat(event.close),'('.repeat(event.open));cursor=pos;
+  parts.push(original.slice(cursor,pos),')'.repeat(event.close),'('.repeat(event.open),event.insert);cursor=pos;
   if(event.patch){parts.push(event.patch.replacement);cursor=event.patch.end;}
  }
  parts.push(original.slice(cursor));const source=parts.join('');parse(source,options);return source;
