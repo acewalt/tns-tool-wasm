@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parse} from '../vendor/luaparse/index.js';
 import {sourceFunctionGraph,sourceFunctions,setSourceField,applySourcePatches} from '../src/lua-visual-builder/source-graph.js';
-import {sourceStructureTargets,openSourceStructure,openExpressionDraft,previewSourceStructure,saveSourceStructure,resetSourceStructure,addExpressionNode,connectExpression,removeExpressionNode,pruneExpressionNodes,compileExpressionGraph,addStatement} from '../src/lua-visual-builder/source-structure.js';
+import {sourceStructureTargets,openSourceStructure,openExpressionDraft,openBlockDraft,previewSourceStructure,saveSourceStructure,resetSourceStructure,addExpressionNode,connectExpression,removeExpressionNode,pruneExpressionNodes,compileExpressionGraph,addStatement} from '../src/lua-visual-builder/source-structure.js';
 
 const project=source=>({imported:{original:source,semanticPatches:[]}});
 const unit=(source,name='f')=>sourceFunctions(source).find(f=>f.name===name).id;
@@ -92,4 +92,15 @@ test('large function body edits preserve all 2500 existing statements and do not
  const source='function f(x)\n'+Array.from({length:2500},()=> 'x=x+1').join('\n')+'\nreturn x end',p=project(source),t=block(source),d=openSourceStructure(p,t);
  assert.equal(d.items.length,2501);const i=addStatement(d,'assign',2500),item=d.items.find(n=>n.id===i);item.name='x';item.expression='x+10';
  const out=saveSourceStructure(p,d);assert.equal(ast(out).body[0].body.length,2502);assert.equal(openSourceStructure(p,t).items.length,2502);assert.equal(p.imported.semanticPatches.length,1);assert.ok(!('nodes' in p.imported.semanticPatches[0]));
+});
+
+
+test('numeric for and repeat nodes round-trip with editable nested statement blocks',()=>{
+ const source='for i=1,10,2 do x=x+i end; repeat x=x-1 until x<0',d=openBlockDraft(source);
+ assert.deepEqual(d.items.map(n=>n.type),['for','repeat']);assert.equal(previewSourceStructure(d),source);
+ const nested=openBlockDraft(d.items[0].body),id=addStatement(nested,'assign'),item=nested.items.find(n=>n.id===id);item.name='x';item.expression='x*2';
+ d.items[0].body=previewSourceStructure(nested);d.items[0].to='20';d.items[1].expression='x<=0';const out=previewSourceStructure(d);ast(out);
+ assert.ok(out.includes('for i = 1, 20, 2'));assert.ok(out.includes('x = x*2'));assert.ok(out.includes('until x<=0'));
+ assert.deepEqual(openBlockDraft(out).items.map(n=>n.type),['for','repeat']);
+ const empty=openBlockDraft('');addStatement(empty,'local');assert.ok(previewSourceStructure(empty).includes('local x = 0'));
 });
