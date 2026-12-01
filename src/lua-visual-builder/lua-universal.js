@@ -268,7 +268,7 @@ function sourcePieces(original,patches){
  for(const [pos,e]of [...events].sort((a,b)=>a[0]-b[0])){
   if(pos>cursor)pieces.push({start:cursor,end:pos});cursor=pos;
   add(')'.repeat(e.close)+'('.repeat(e.open)+e.insert);
-  if(e.patch){add(e.patch.replacement);cursor=e.patch.end;}
+  if(e.patch){if(e.patch.replacement)pieces.push({text:e.patch.replacement,originalStart:e.patch.start,originalEnd:e.patch.end});cursor=e.patch.end;}
  }
  if(cursor<original.length)pieces.push({start:cursor,end:original.length});
  return pieces;
@@ -325,6 +325,9 @@ export function findSyntaxNodeForOriginalRange(model,range){
   if(piece.text===undefined){
    if(range.start>=piece.start&&range.start<piece.end)starts.push(pos+range.start-piece.start);
    if(range.end>piece.start&&range.end<=piece.end)ends.push(pos+range.end-piece.start);
+  }else if(piece.originalStart!==undefined){
+   if(range.start===piece.originalStart)starts.push(pos);
+   if(range.end===piece.originalEnd)ends.push(pos+pieceLength(piece));
   }
   pos+=pieceLength(piece);
  }
