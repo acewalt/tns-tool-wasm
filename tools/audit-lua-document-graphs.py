@@ -19,6 +19,7 @@ import {parse} from './vendor/luaparse/index.js';
 import {sourceProgramUnits,sourceFunctions,sourceFunctionGraph,applySourcePatches} from './src/lua-visual-builder/source-graph.js';
 import {analyzeLuaImport,projectFromImport} from './src/lua-visual-builder/importer.js';
 import {generateLua} from './src/lua-visual-builder/generator.js';
+import {openUniversalLua,compileLuaSyntaxGraph,saveUniversalLua} from './src/lua-visual-builder/lua-universal.js';
 const input=JSON.parse(readFileSync(0,'utf8')),source=input.source;
 const ast=parse(source,{luaVersion:'5.1',ranges:true,locations:true,scope:true,encodingMode:'none'});
 const units=sourceProgramUnits(source),functions=sourceFunctions(source);
@@ -36,8 +37,12 @@ const report=analyzeLuaImport(source,{filename:input.name+'.lua'});
 if(report.diagnostics.some(d=>d.severity==='error'))throw Error('Import analysis error: '+JSON.stringify(report.diagnostics));
 const project=projectFromImport(report),regenerated=generateLua(project,{metadata:false});
 const exact=regenerated===source;
+const universal=openUniversalLua(project),universalNodes=Object.values(universal.nodes),universalExact=compileLuaSyntaxGraph(universal)===source;
+if(!universalExact)throw Error('Universal syntax graph round-trip changed unedited Lua');
+const probe=JSON.parse(JSON.stringify(project)),draft=openUniversalLua(probe),literal=Object.values(draft.nodes).find(n=>n.type==='NumericLiteral');let universalEdited=false;
+if(literal){literal.fields.literal=literal.fields.literal==='42'?'43':'42';const edited=saveUniversalLua(probe,draft);universalEdited=edited!==source&&compileLuaSyntaxGraph(openUniversalLua(probe))===edited;if(!universalEdited)throw Error('Universal structural edit did not round-trip');}
 parse(regenerated,{luaVersion:'5.1',encodingMode:'none'});
-console.log(JSON.stringify({document:input.name,lines:source.split(/\r?\n/).length,characters:source.length,tiSymbols:input.symbols,functions:functions.length,programUnits:units.length,topLevelStatements:ast.body.length,totalNodes,totalEdges,largestGraph,editableFieldOccurrences:fields,retainedStructuralNodes:retained,originalSourceExact:exact,importMode:report.mode,diagnostics:report.diagnostics,runtimeVerified:false,nativeGraphEquivalenceVerified:false}));
+console.log(JSON.stringify({document:input.name,lines:source.split(/\r?\n/).length,characters:source.length,tiSymbols:input.symbols,functions:functions.length,programUnits:units.length,topLevelStatements:ast.body.length,totalNodes,totalEdges,largestGraph,editableFieldOccurrences:fields,retainedStructuralNodes:retained,originalSourceExact:exact,universalNodes:universalNodes.length,universalKinds:[...new Set(universalNodes.map(n=>n.type))],universalExact,universalEdited,importMode:report.mode,diagnostics:report.diagnostics,runtimeVerified:false,nativeGraphEquivalenceVerified:false}));
 if(!exact)process.exitCode=2;
 """
 
@@ -48,6 +53,7 @@ def main():
     failed = False
     for path in args.documents:
         try:
+            found = 0
             with zipfile.ZipFile(path) as archive:
                 for info in archive.infolist():
                     if not info.filename.lower().endswith(".xml") or not Path(info.filename).name.lower().startswith("problem"):
@@ -58,6 +64,7 @@ def main():
                     symbols = len(root.findall("{urn:TI.Problem}sym/{urn:TI.Problem}e"))
                     scripts = root.findall(".//{urn:TI.ScriptApp}script")
                     for index, script in enumerate(scripts, start=1):
+                        found += 1
                         payload = {"name": f"{path.stem}/{Path(info.filename).name}#{index}", "source": script.text or "", "symbols": symbols}
                         result = subprocess.run(["node", "--input-type=module", "-e", NODE_AUDIT], cwd=ROOT, input=json.dumps(payload, ensure_ascii=True), text=True, capture_output=True, timeout=120)
                         if result.stdout:
@@ -65,6 +72,8 @@ def main():
                         if result.returncode:
                             failed = True
                             print(json.dumps({"document":payload["name"],"exit":result.returncode,"error":result.stderr.strip()}))
+            if not found:
+                raise ValueError('No Lua scripts found in document')
         except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError, subprocess.TimeoutExpired) as exc:
             failed = True
             print(json.dumps({"document":str(path),"error":str(exc)}))
