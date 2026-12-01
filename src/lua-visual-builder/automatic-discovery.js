@@ -28,7 +28,8 @@ export function discoveryHints(source){
 // Exact observations still remain distinct search states, so moving the focus
 // can expose a different destination without creating a new menu page.
 export function observedPageKey(frame){
- const ops=frame.operations.filter(o=>!o.method.startsWith('set')&&o.method!=='clipRect').map(o=>{
+ const textual=frame.operations.some(o=>o.method==='drawString'||o.method==='D2Editor');
+ const ops=frame.operations.filter(o=>!o.method.startsWith('set')&&o.method!=='clipRect'&&(!textual||['drawString','D2Editor','drawImage'].includes(o.method))).map(o=>{
   const a=o.args||[],site=o.source?.start??null;
   return [o.method,site,o.method==='D2Editor'?a.slice(1):o.method==='drawString'?[String(a[0]).replace(/^\s+|\s+$/g,''),...a.slice(1)]:a];
  });
@@ -54,6 +55,7 @@ export async function discoverAutomatically({source,initial,openPreview,wait=ms=
   }
   return screen;
  };
+ if(initial.getRuntimeError?.())throw Error(initial.getRuntimeError());
  const initialFrame=initial.captureScreen();const root=observe(initialFrame,[]);if(!root)throw Error('No visible initial screen');
  // Prioritize entering a few different menu choices, even when focus changes
  // do not change the page. Other reachable states are explored breadth-first.
@@ -63,13 +65,14 @@ export async function discoverAutomatically({source,initial,openPreview,wait=ms=
  while(queue.length&&attempts<maxAttempts&&!stop()){
   const path=queue.shift();if(path.length>maxDepth)continue;attempts++;let runtime;
   try{
-   runtime=await openPreview();if(stop())break;
+   runtime=await openPreview();if(stop())break;if(!runtime||runtime.getRuntimeError?.()){failed++;continue;}
    const first=runtime.captureScreen();if(!visible(first)||observedPageKey(first)!==observedPageKey(initialFrame)){failed++;continue;}
    let previous=observe(first,[]),prefix=[];
    for(const event of path){
     if(stop())break;
     await runtime.sendEvent(event.type,event.args);prefix=[...prefix,event];await wait(180);
     if(stop())break;
+    if(runtime.getRuntimeError?.()){failed++;break;}
     const next=observe(runtime.captureScreen(),prefix);
     if(previous&&next&&previous.id!==next.id){
      const id=JSON.stringify([previous.id,next.id,event.type,pathKey(prefix)]);
