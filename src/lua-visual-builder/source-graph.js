@@ -75,7 +75,7 @@ export function sourceFunctionGraph(source,id){
 
 export function setSourceField(project,field,value){
  const original=project.imported.original;let replacement;
- if(field.kind==='number'){if(String(value).trim()===''||!Number.isFinite(Number(value)))throw Error('Enter a finite Lua number');replacement=String(Number(value));}
+ if(field.kind==='number'){if(String(value).trim()===''||!Number.isFinite(Number(value)))throw Error('Enter a finite Lua number');replacement=Number(value)<0?'('+String(Number(value))+')':String(Number(value));}
  else if(field.kind==='string')replacement='"'+String(value).replace(/["\\\x00-\x1f]/g,c=>c==='"'?'\\"':c==='\\'?'\\\\':'\\'+c.charCodeAt(0).toString().padStart(3,'0'))+'"';
  else if(field.kind==='operator'){if(!field.choices.includes(value))throw Error('Invalid Lua operator');replacement=value;}
  else if(field.kind==='boolean'){if(!['true','false'].includes(String(value)))throw Error('Invalid boolean');replacement=String(value);}
