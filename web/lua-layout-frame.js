@@ -6,10 +6,17 @@
       active?.close();
       const canvas = document.querySelector('canvas'), log = document.querySelector('pre'), error = document.querySelector('[role=alert]');
       let runtime, disposed = false, dimensions = '', diagnosticTimer, lastDiagnostic='';
+      error.textContent='';error.hidden=true;log.textContent='';
       document.documentElement.lang = options.language || 'en';
       // Native math/var calls run synchronously in the document owner's
       // problem session. Source, Lua globals, images and timers stay local.
-      window.documentCalculatorMathSession = () => options.mathSession;
+      let mathSession=options.mathSession,symbols=options.symbols;
+      if(options.isolatedDiscovery){
+        symbols=structuredClone(symbols||{});
+        mathSession=window.TnsTiBasicMath?.createSession?.({language:options.language||'en',angleMode:'RAD'});
+        if(mathSession){const values=options.mathSession?.variables||symbols.variables||{};for(const [name,value] of Object.entries(values))try{mathSession.variables[name.toLowerCase()]=structuredClone(value);}catch{/* Non-cloneable values cannot be shared with a probe. */}}
+      }
+      window.documentCalculatorMathSession = () => mathSession;
       const size = () => ({ width: Math.max(1, document.documentElement.clientWidth), height: Math.max(1, document.documentElement.clientHeight) });
       Object.assign(canvas, size());
       const resize = () => {
@@ -19,7 +26,7 @@
         dimensions = key; runtime?.resize(next.width, next.height);
       };
       const focus = () => { if (!disposed) options.onFocus?.(); };
-      const onVariablesChange = event => { if (!disposed) options.onVariablesChange?.(event.detail); };
+      const onVariablesChange = event => { if (!disposed&&!options.isolatedDiscovery) options.onVariablesChange?.(event.detail); };
       const controller = {
         resize,
         variablesChanged(detail) {
@@ -36,7 +43,7 @@
           if(name==='charIn')return runtime.charIn(String(args[0]??''));
           if(['mouseDown','mouseMove','mouseUp'].includes(name))return runtime.pointerEvent(name,...args);
           if(!['enterKey','escapeKey','tabKey','arrowUp','arrowDown','arrowLeft','arrowRight','backspaceKey','clearKey'].includes(name))throw Error('Unsupported preview event: '+name);
-          return runtime.callEvent(name);
+          return runtime.callEvent('on.'+name);
         },
         captureScreen:()=>{const snapshot=runtime?.captureScreen?.();return snapshot?{...snapshot,thumbnail:canvas.toDataURL('image/png')}:null;},
         pauseCapture:value=>runtime?.pauseCapture?.(value),
@@ -90,7 +97,7 @@
         let code=options.code,capture=options.capture;
         // Attribute original source before CAS adapters prepend their own helpers.
         if(capture){const {instrumentCaptureSource}=await import('../src/lua-visual-builder/capture.js?v=20261128-lua-reconstruction-v55');const prepared=instrumentCaptureSource(code);code=prepared.code;capture={...capture,prepared};}
-        runtime = await createLuaJsPreviewRuntime(code, canvas.getContext('2d'), canvas, log, options.symbols, capture);
+        runtime = await createLuaJsPreviewRuntime(code, canvas.getContext('2d'), canvas, log, symbols, capture);
         if (disposed) { runtime.close(); return controller; }
         runtime.boot();
         if(options.onDiagnostics)diagnosticTimer=setInterval(()=>{try{const d=runtime.getBuilderDiagnostics?.();if(d){const next=JSON.stringify(d);if(next!==lastDiagnostic){lastDiagnostic=next;options.onDiagnostics(d);}}const runtimeError=error.textContent;if(runtimeError)options.onError?.(runtimeError);}catch(failure){options.onError?.(failure.message);}},120);
