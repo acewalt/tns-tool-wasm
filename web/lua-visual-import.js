@@ -1,5 +1,5 @@
 import {projectFromCapture} from '../src/lua-visual-builder/capture.js?v=20261128-lua-reconstruction-v55';
-import {exploreScreens} from '../src/lua-visual-builder/capture-merge.js';
+import {exploreScreens,parseExplorationSteps} from '../src/lua-visual-builder/capture-merge.js';
 import {generateLua} from '../src/lua-visual-builder/generator.js?v=20261128-lua-reconstruction-v55';
 import {analyzeLuaImport,projectFromImport,compareImported} from '../src/lua-visual-builder/importer.js?v=20261128-lua-reconstruction-v55';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -48,7 +48,11 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
  const notice=document.createElement('p');notice.className='muted';notice.dataset.conversionNotice='';
  notice.textContent=t('Create visual project runs an isolated preview and reconstructs its actual screen. Original functions, events and calculations stay in Lua. Capture more screens to edit other states.','Crear proyecto visual ejecuta un preview aislado y reconstruye su pantalla real. Las funciones, eventos y cálculos originales se conservan en Lua. Captura más pantallas para editar otros estados.','Créer le projet visuel exécute un aperçu isolé et reconstruit son écran réel. Les fonctions, événements et calculs restent en Lua. Capturez d’autres écrans pour modifier les autres états.');
  diagnosticPanel.after(notice);
- const assisted=document.createElement('label');assisted.className='lvb-inline';assisted.innerHTML='<input type="checkbox" data-assisted-discovery>'+t('Discover keyboard screens: send Enter once in the isolated preview (8 s limit).','Descubrir pantallas: enviar Enter una vez al preview aislado (límite 8 s).','Découvrir les écrans : envoyer Entrée une fois dans l’aperçu isolé (limite 8 s).');notice.after(assisted);
+ const assisted=document.createElement('label');assisted.className='lvb-inline';assisted.innerHTML='<input type="checkbox" data-assisted-discovery>'+t('Discover keyboard screens with an approved sequence in the isolated preview (up to 12 keys / 8 s).','Descubrir pantallas con una secuencia aprobada en el preview aislado (hasta 12 teclas / 8 s).','Découvrir les écrans avec une séquence approuvée dans l’aperçu isolé (12 touches / 8 s maximum).');notice.after(assisted);
+ const planLabel=document.createElement('label');planLabel.className='lvb-inline';planLabel.hidden=true;
+ const planInput=document.createElement('input');planInput.type='text';planInput.value='Enter';planInput.dataset.discoveryPlan='';planInput.setAttribute('aria-label',t('Discovery keyboard sequence','Secuencia de teclas para descubrir pantallas','Séquence de touches de découverte'));
+ planLabel.append(t('Keys (Enter, Esc, Tab, Up, Down, Left, Right; separate with commas): ','Teclas (Enter, Esc, Tab, Up, Down, Left, Right; separadas por comas): ','Touches (Enter, Esc, Tab, Up, Down, Left, Right ; séparées par des virgules) : '),planInput);
+ assisted.after(planLabel);assisted.querySelector('input').onchange=()=>{planLabel.hidden=!assisted.querySelector('input').checked;};
  async function startOriginal(){
    if(originalRuntime)return originalRuntime;
    const slot=host.querySelector('[data-import-preview]');slot.innerHTML='<iframe title="Original Lua preview" src="./web/lua-layout-frame.html?v=20261128-lua-reconstruction-v55"></iframe><p></p>';
@@ -60,6 +64,7 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
    if(busy)return;busy=true;confirm.disabled=true;preview.disabled=true;reconstruct.disabled=true;
    notice.textContent=t('Reconstructing the running screen…','Reconstruyendo la pantalla en ejecución…','Reconstruction de l’écran en cours…');
    try{
+     const steps=assisted.querySelector('input').checked?parseExplorationSteps(planInput.value):[];
      const alreadyRunning=!!originalRuntime,controller=await startOriginal();
      // Let boot animations reach a stable frame. This is bounded; animation
      // frames are observations of one screen, never invented numeric pages.
@@ -74,7 +79,7 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
      if(error)throw Error(error);
      if(!frame?.operations?.some(op=>op.renderCommands?.length||op.method==='D2Editor'))throw Error(t('No visible screen was captured. Use Visual Capture to navigate the original first.','No se capturó una pantalla visible. Usa Captura visual para navegar primero por el original.','Aucun écran visible capturé. Naviguez d’abord dans la capture visuelle.'));
      const session={format:'tns-lua-capture-session',version:1,original:report.source,screens:[{id:'current',name:t('Current screen','Pantalla actual','Écran actuel'),frame,thumbnail:frame.thumbnail}],transitions:[]};
-     if(assisted.querySelector('input').checked){const observed=await exploreScreens(controller,{steps:[{type:'enterKey'}],sendEvent:e=>controller.sendEvent(e.type)});if(observed.screens.length){session.screens=observed.screens;session.transitions=observed.transitions;}}
+     if(steps.length){const observed=await exploreScreens(controller,{steps,sendEvent:e=>controller.sendEvent(e.type,e.args||[])});if(observed.screens.length){session.screens=observed.screens;session.transitions=observed.transitions;}}
      const project=projectFromCapture(report,session);project.imported.accepted=[...accepted];
      onCreate(project);
    }catch(error){notice.textContent=error.message;onError(error);}
