@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {parse} from '../vendor/luaparse/index.js';
 import {instrumentCaptureSource,createCaptureRecorder,reconstructScreen} from '../src/lua-visual-builder/capture.js';
 import {bindCapturedComponents} from '../src/lua-visual-builder/captured-bindings.js';
-import {discoveryHints,observedPageKey,discoverAutomatically} from '../src/lua-visual-builder/automatic-discovery.js';
+import {discoveryHints,observedPageKey,discoverAutomatically,pointerCandidates,hasVisibleFrame} from '../src/lua-visual-builder/automatic-discovery.js';
 import {openUniversalLua,findSyntaxNodeForOriginalRange,saveUniversalLua} from '../src/lua-visual-builder/lua-universal.js';
 
 const frame=ops=>({size:{width:320,height:212},operations:ops.map((o,order)=>({style:{font:10,color:'#000000',bold:false},order,...o}))});
@@ -46,4 +46,24 @@ test('nested or commented method syntax is not corrupted by capture instrumentat
  for(const source of ['function f(a) a:move(1,2):resize(3,4) end','function f(gc) gc:drawString --[[ comment ( ]] ("text",0,0) end','function f(gc,e) gc:drawString(tostring(e:move(1,2)),0,0) end']){
   parse(source,{luaVersion:'5.1'});parse(instrumentCaptureSource(source).code,{luaVersion:'5.1'});
  }
+});
+
+
+test('pointer-only applications discover distinct coordinate routes without templates',async()=>{
+ const runtime=()=>{let screen='Menu',pressed=null;return {
+  captureScreen:()=>screen==='Menu'?frame([text('Option A',20),text('Option B',80)]):frame([text(screen,20)]),
+  sendEvent:(type,args)=>{if(type==='mouseDown')pressed=args;if(type==='mouseUp'&&pressed&&pressed[1]===args[1]&&screen==='Menu')screen=args[1]<60?'Destination A':'Destination B';},
+  close(){}
+ };};
+ const result=await discoverAutomatically({source:'function on.mouseDown(x,y) end\nfunction on.mouseUp(x,y) end',initial:runtime(),openPreview:async()=>runtime(),wait:async()=>{},maxAttempts:16});
+ assert.deepEqual(result.screens.map(s=>s.name),['Option A','Destination A','Destination B']);
+ const routes=result.transitions.filter(t=>t.event.type==='mouseUp');
+ assert.equal(new Set(routes.map(t=>JSON.stringify(t.event.args))).size,2);
+ assert.ok(routes.every(t=>t.path.at(-2).type==='mouseDown'&&t.confirmed&&!t.editable));
+});
+test('pointer probes use visible geometry and accept raw drawing frames',()=>{
+ const f=frame([text('Offscreen',-500),text('Inside',20),{method:'drawRect',args:[80,70,20,30]}]);
+ assert.equal(pointerCandidates(f).length,2);
+ assert.ok(pointerCandidates(f).every(([x,y])=>x>=0&&x<320&&y>=0&&y<212));
+ assert.equal(hasVisibleFrame(f),true);assert.equal(hasVisibleFrame(frame([{method:'setColorRGB',args:[0,0,0]}])),false);assert.equal(hasVisibleFrame(null),false);
 });
