@@ -96,21 +96,30 @@ function expressionTree(source){
   if(n.type==='BooleanLiteral')return add('boolean',String(n.value));
   if(n.type==='NilLiteral')return add('nil','');
   if(n.type==='Identifier')return add('variable',n.name);
-  // Calls, table constructors, closures and indexed expressions retain their
-  // original syntax, including method receiver and multiple-return semantics.
+  if(n.type==='IndexExpression')return add('index','',[visit(n.base),visit(n.index)]);
+  if(n.type==='MemberExpression'&&n.indexer==='.')return add('member',n.identifier.name,[visit(n.base)]);
+  if(n.type==='CallExpression'&&isPath(luaName(n.base))&&n.arguments.length<=8){
+   const args=n.arguments,last=args.at(-1),before=last?text.slice(args.length>1?args.at(-2).range[1]:n.base.range[1],last.range[0]):'';
+   // The last argument may produce multiple Lua values. Only convert calls
+   // whose final argument is scalar or explicitly parenthesized in source.
+   const scalarLast=!last||singleResult.has(last.type)||(args.length>1?/[,][\s(]*\(/.test(before):/\(\s*\(/.test(before));
+   if(scalarLast)return add('call',luaName(n.base),args.map(visit));
+  }
+  // Method receivers, varargs, table constructors and other constructs with
+  // uncertain arity remain exact Lua leaves rather than guessed equivalents.
   return add('retained',text.slice(...n.range));
  }
  // Comments in an expression are preserved as a single source-backed leaf.
  const rootId=comments.length?add('retained',source):visit(root);
  return {kind:'expression',root:rootId,nodes,nextId:serial};
 }
-export const expressionNodeTypes=['number','text','boolean','nil','variable','binary','unary','call'];
+export const expressionNodeTypes=['number','text','boolean','nil','variable','binary','unary','call','index','member'];
 export const binaryOperators=[...binary];
 export const unaryOperators=[...unary];
 export function addExpressionNode(model,type){
  if(!expressionNodeTypes.includes(type))throw Error('Unknown expression node type');
- const defaults={number:'0',text:'',boolean:'true',nil:'',variable:'x',binary:'+',unary:'-',call:'math.abs'};
- const id='n'+(++model.nextId);model.nodes.push({id,type,value:defaults[type],inputs:Array(type==='binary'?2:type==='unary'||type==='call'?1:0).fill('')});return id;
+ const defaults={number:'0',text:'',boolean:'true',nil:'',variable:'x',binary:'+',unary:'-',call:'math.abs',index:'',member:'value'};
+ const id='n'+(++model.nextId);model.nodes.push({id,type,value:defaults[type],inputs:Array(type==='binary'||type==='index'?2:type==='unary'||type==='call'||type==='member'?1:0).fill('')});return id;
 }
 export function connectExpression(model,target,slot,source){
  const node=model.nodes.find(n=>n.id===target);
@@ -165,6 +174,8 @@ export function compileExpressionGraph(model){
    case 'binary':arity(2);if(!binary.has(v))throw Error('Invalid binary operation');return '('+a[0]+' '+v+' '+a[1]+')';
    case 'unary':arity(1);if(!unary.has(v))throw Error('Invalid unary operation');return '('+v+' '+a[0]+')';
    case 'call':if(!isPath(v)||a.length>8)throw Error('Invalid function path or too many arguments');return '('+v+'('+a.join(', ')+'))';
+   case 'index':arity(2);return '(('+a[0]+')['+a[1]+'])';
+   case 'member':arity(1);if(!isName(v))throw Error('Invalid field name');return '(('+a[0]+').'+v+')';
    case 'retained':arity(0);parseExpression(v);return '('+v+'\n)';
    default:throw Error('Unsupported expression node');
   }
@@ -184,9 +195,18 @@ function blockTree(source){
   // Simple statements are typed; retain the exact original syntax until edited.
   if(['LocalStatement','AssignmentStatement'].includes(n.type)&&n.variables.length===1&&n.variables[0].type==='Identifier'&&n.init.length===1&&/^\s*=/.test(source.slice(n.variables[0].range[1]-blockPrefix.length,end))){
    item.type=n.type==='LocalStatement'?'local':'assign';item.name=n.variables[0].name;item.expression=source.slice(n.variables[0].range[1]-blockPrefix.length,end).replace(/^\s*=\s*/,'');
-  }else if(n.type==='ReturnStatement'&&n.arguments.length===1){item.type='return';item.expression=item.code.replace(/^return\s*/,'');}
+  }else if(n.type==='ReturnStatement'){item.type='return';item.expression=item.code.replace(/^return\s*/,'');}
   else if(n.type==='BreakStatement')item.type='break';
-  // Keep calls and control flow opaque unless explicitly replaced by a typed node.
+  else if(n.type==='CallStatement'&&n.expression.type==='CallExpression'&&isPath(luaName(n.expression.base))){
+   const name=luaName(n.expression.base),tail=source.slice(n.expression.base.range[1]-blockPrefix.length,end),match=/^\s*\(([\s\S]*)\)$/.exec(tail);
+   if(match){item.type='call';item.name=name;item.expression=match[1];}
+  }else if(n.type==='DoStatement'){item.type='do';item.body=item.code.slice(2,-3);}
+  else if(n.type==='WhileStatement'||n.type==='IfStatement'&&n.clauses.length===1){
+   const condition=n.type==='WhileStatement'?n.condition:n.clauses[0].condition;
+   const tail=source.slice(condition.range[1]-blockPrefix.length,end),match=(n.type==='WhileStatement'?/^\s*\)*\s*do\b/:/^\s*\)*\s*then\b/).exec(tail);
+   if(match){item.type=n.type==='WhileStatement'?'while':'if';item.expression=slice(condition);item.body=tail.slice(match[0].length,-3);}
+  }
+  // Complex original statements still retain exact source and execution.
   item.initial=JSON.stringify({type:item.type,name:item.name,expression:item.expression,body:item.body});
   items.push(item);last=end;
  }
@@ -202,8 +222,9 @@ function statementCode(n){
  if(n.type==='retained'){parseBlock(n.code);return n.code;}
  const expr=()=>{parseExpression(n.expression);return n.expression;};
  if(n.type==='local'||n.type==='assign'){if(!isName(n.name))throw Error('Invalid assignment variable');return (n.type==='local'?'local ':'')+n.name+' = '+expr();}
- if(n.type==='return')return 'return '+expr();
- if(n.type==='call'){if(!isPath(n.name))throw Error('Invalid function path');return n.name+'('+expr()+')';}
+ const list=()=>{const ast=parse('return '+n.expression,opts);if(ast.body.length!==1||ast.body[0].type!=='ReturnStatement')throw Error('Expected Lua expression list');return n.expression;};
+ if(n.type==='return')return 'return '+list();
+ if(n.type==='call'){if(!isPath(n.name))throw Error('Invalid function path');return n.name+'('+list()+')';}
  if(n.type==='if'||n.type==='while'){parseBlock(n.body);return n.type+' '+expr()+(n.type==='if'?' then\n':' do\n')+n.body+'\nend';}
  if(n.type==='do'){parseBlock(n.body);return 'do\n'+n.body+'\nend';}
  if(n.type==='break')return 'break';
@@ -217,6 +238,14 @@ export function compileStatementGraph(model){
  const code=model.items.map(n=>String(n.before||'').replace(/^(\s*);/,'$1')+'\n'+statementCode(n)).join('\n')+String(model.after||'').replace(/^(\s*);/,'$1');
  // A no-op handles empty regions followed by an existing Lua 5.1 semicolon.
  const out=model.items.length?code:'do end\n'+code;parseBlock(out);return out;
+}
+// Used by a statement's expression socket editor. It has no original offsets;
+ // the surrounding block owns and validates the resulting source patch.
+export function openExpressionDraft(source,{scalarContext=false}={}){
+ const {root,text}=parseExpression(source);
+ if(!scalarContext&&!singleResult.has(root.type)&&!text.slice(7,root.range[0]).includes('('))throw Error('This expression can return multiple values. Keep the expression list or explicitly group the scalar result.');
+ const model=expressionTree(source);
+ return {...model,fragment:source,baseline:JSON.stringify(model),foldedEdits:0};
 }
 export function openSourceStructure(project,target){
  const {actual,fragment,version,inside}=currentRegion(project,target);
