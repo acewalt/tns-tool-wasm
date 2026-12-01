@@ -5,6 +5,7 @@ const options={luaVersion:'5.1',ranges:true,locations:true,scope:true,encodingMo
 const arithmetic=['+','-','*','/','%','^','..'];
 const comparison=['==','~=','<','>','<=','>='];
 const boolean=['and','or'];
+const precedence={or:1,and:2,'==':3,'~=':3,'<':3,'>':3,'<=':3,'>=':3,'..':4,'+':5,'-':5,'*':6,'/':6,'%':6,'^':8};
 const categories={Identifier:'Get Variable',NumericLiteral:'Constant',StringLiteral:'Text',BooleanLiteral:'Boolean',NilLiteral:'Nil',LocalStatement:'Local Variable',AssignmentStatement:'Set Variable',ReturnStatement:'Return',IfStatement:'If / Else',ForNumericStatement:'For Loop',ForGenericStatement:'For Each',WhileStatement:'While Loop',RepeatStatement:'Repeat Until',TableConstructorExpression:'Create Table',IndexExpression:'Get Table Value',MemberExpression:'Get Property',FunctionDeclaration:'Function',BreakStatement:'Break',Chunk:'Program initialization',DoStatement:'Do Block',TableKey:'Table Entry',TableKeyString:'Named Table Entry',TableValue:'Table Value',VarargLiteral:'Varargs'};
 // Index the entire original source once. Only one program and a small number
 // of requested graphs are cached; no fixed limit on discovered function count.
@@ -45,7 +46,7 @@ export function sourceFunctionGraph(source,id){
   if(n.type==='BinaryExpression'||n.type==='LogicalExpression'){
    kind=arithmetic.includes(n.operator)?'Math':comparison.includes(n.operator)?'Compare':'Boolean';category=kind.toLowerCase();
    const start=n.left.range[1],end=n.right.range[0],between=source.slice(start,end),at=between.indexOf(n.operator);
-   if(at>=0&&!between.includes('--'))fields.push(field({range:[start+at,start+at+n.operator.length]},'operator',n.operator,arithmetic.includes(n.operator)?arithmetic:comparison.includes(n.operator)?comparison:boolean));
+   if(at>=0&&!between.includes('--'))fields.push({...field({range:[start+at,start+at+n.operator.length]},'operator',n.operator,arithmetic.includes(n.operator)?arithmetic:comparison.includes(n.operator)?comparison:boolean),grouping:[n.range,n.left.range,n.right.range].map(r=>[...r])});
   }else if(n.type==='UnaryExpression'){kind=n.operator==='not'?'Boolean':'Math';category='math';}
   else if(n.type==='CallStatement')return walk(n.expression,parent,branch,level);
   else if(['CallExpression','StringCallExpression','TableCallExpression'].includes(n.type)){
@@ -80,12 +81,44 @@ export function setSourceField(project,field,value){
  else if(field.kind==='boolean'){if(!['true','false'].includes(String(value)))throw Error('Invalid boolean');replacement=String(value);}
  else {if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value))throw Error('Invalid Lua identifier');replacement=value;}
  const patches=(project.imported.semanticPatches||[]).filter(p=>p.start!==field.start||p.end!==field.end);
- if(original.slice(field.start,field.end)!==replacement)patches.push({start:field.start,end:field.end,replacement,kind:field.kind,value});
+ if(original.slice(field.start,field.end)!==replacement){
+  const patch={start:field.start,end:field.end,replacement,kind:field.kind,value};
+  // Keep the selected AST operation and its operands intact if an edit changes
+  // Lua precedence/associativity. Grouping insertions compose with child edits.
+  if(field.kind==='operator'&&precedence[field.value]!==precedence[value]){
+   if(!Array.isArray(field.grouping))throw Error('Reopen the source graph before changing operator precedence');
+   patch.wrap=field.grouping.map(r=>[...r]);
+  }
+  patches.push(patch);
+ }
  applySourcePatches(original,patches);project.imported.semanticPatches=patches;
 }
 export function applySourcePatches(original,patches){
- const unique=new Map();for(const p of patches){if(!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end>original.length||p.start>=p.end)throw Error('Invalid source binding');const k=p.start+':'+p.end;if(unique.has(k)&&unique.get(k).replacement!==p.replacement)throw Error('Conflicting shared source edits');unique.set(k,p);}
- const list=[...unique.values()].sort((a,b)=>b.start-a.start);for(let i=1;i<list.length;i++)if(list[i].end>list[i-1].start)throw Error('Overlapping source edits; reset the enclosing expression before editing its child');let source=original;for(const p of list)source=source.slice(0,p.start)+p.replacement+source.slice(p.end);parse(source,options);return source;
+ const unique=new Map(),wraps=new Map();
+ for(const p of patches){
+  if(!Number.isInteger(p.start)||!Number.isInteger(p.end)||p.start<0||p.end>original.length||p.start>=p.end||typeof p.replacement!=='string')throw Error('Invalid source binding');
+  const key=p.start+':'+p.end;if(unique.has(key)&&unique.get(key).replacement!==p.replacement)throw Error('Conflicting shared source edits');unique.set(key,p);
+  if(p.wrap!==undefined){
+   if(p.kind!=='operator'||!Array.isArray(p.wrap)||p.wrap.length!==3)throw Error('Invalid operator grouping');
+   for(const range of p.wrap){
+    if(!Array.isArray(range)||range.length!==2||!range.every(Number.isInteger)||range[0]<0||range[1]>original.length||range[0]>=range[1])throw Error('Invalid operator grouping range');
+    wraps.set(range.join(':'),range);
+   }
+  }
+ }
+ const list=[...unique.values()].sort((a,b)=>a.start-b.start);
+ for(let i=1;i<list.length;i++)if(list[i].start<list[i-1].end)throw Error('Overlapping source edits; reset the enclosing expression before editing its child');
+ const events=new Map();
+ const at=pos=>{if(!events.has(pos))events.set(pos,{open:0,close:0,patch:null});return events.get(pos);};
+ for(const [start,end]of wraps.values()){at(start).open++;at(end).close++;}
+ for(const p of list)at(p.start).patch=p;
+ let cursor=0;const parts=[];
+ for(const [pos,event]of [...events].sort((a,b)=>a[0]-b[0])){
+  if(pos<cursor)throw Error('Operator grouping overlaps a source edit; reset the enclosing expression before editing its child');
+  parts.push(original.slice(cursor,pos),')'.repeat(event.close),'('.repeat(event.open));cursor=pos;
+  if(event.patch){parts.push(event.patch.replacement);cursor=event.patch.end;}
+ }
+ parts.push(original.slice(cursor));const source=parts.join('');parse(source,options);return source;
 }
 export function reconstructionCoverage(project){
  const components=project.pages.flatMap(p=>p.components),functions=sourceFunctions(project.imported.original),fields=components.flatMap(c=>[...Object.values(c.sourceBinding?.properties||{}).filter(b=>b.literal||b.offset),...Object.values(c.sourceBinding?.styles||{}).flat()]);
