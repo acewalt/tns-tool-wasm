@@ -1,0 +1,79 @@
+import {openSourceStructure,previewSourceStructure,saveSourceStructure,resetSourceStructure,expressionNodeTypes,binaryOperators,unaryOperators,statementTypes,addExpressionNode,connectExpression,removeExpressionNode,pruneExpressionNodes,addStatement} from '../src/lua-visual-builder/source-structure.js';
+
+export function mountStructuralEditor(host,{project,target,lang='en',onSave,onError}){
+ const t=(en,es,fr)=>lang==='es'?es:lang==='fr'?fr:en;
+ let draft;try{draft=openSourceStructure(project,target);}catch(e){onError(e);return;}
+ host.querySelector('.lvb-structural-dialog')?.remove();
+ const dialog=document.createElement('dialog');dialog.className='lvb-structural-dialog';host.append(dialog);
+ const create=(tag,parent,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;parent.append(el);return el;};
+ const button=(parent,label,action)=>{const b=create('button',parent,label);b.type='button';b.onclick=()=>{try{action();}catch(e){status.textContent=e.message;}};return b;};
+ const select=(parent,choices,value,change)=>{const el=create('select',parent);for(const [id,label]of choices){const opt=create('option',el,label);opt.value=id;}el.value=value??'';el.onchange=()=>{try{change(el.value);}catch(e){status.textContent=e.message;}};return el;};
+ const field=(parent,label,value,change,multiline=false)=>{const row=create('label',parent,label);const el=create(multiline?'textarea':'input',row);el.value=value??'';el.oninput=()=>{change(el.value);refresh();};return el;};
+ const names={number:t('Number','Número','Nombre'),text:t('Text','Texto','Texte'),boolean:t('Boolean','Booleano','Booléen'),nil:'Nil',variable:t('Variable','Variable','Variable'),binary:t('Binary operation','Operación binaria','Opération binaire'),unary:t('Unary operation','Operación unaria','Opération unaire'),call:t('Function call','Llamada a función','Appel de fonction'),retained:t('Preserved Lua','Lua conservado','Lua conservé'),local:t('Declare local','Declarar local','Déclarer local'),assign:t('Assign','Asignar','Affecter'),return:t('Return','Retornar','Retour'),if:'If',while:'While',do:'Do',break:'Break'};
+ const title=create('header',dialog,undefined,'lvb-structural-header');create('b',title,t('Edit Lua structure','Editar estructura Lua','Modifier la structure Lua'));create('span',title,target.label);
+ const intro=create('p',dialog,draft.kind==='expression'?t('Connect expression outputs to input sockets and choose the result. Each output can be used once; this preserves evaluation count.','Conecta las salidas de expresiones a los sockets de entrada y elige el resultado. Cada salida se usa una vez para conservar el número de evaluaciones.','Reliez les sorties aux entrées et choisissez le résultat. Chaque sortie est utilisée une seule fois.'):t('Add, remove or reorder statements in this region. Preserved Lua remains executable. Changing order can change scope and behavior.','Añade, elimina o reordena instrucciones de esta región. El Lua conservado sigue siendo ejecutable. Cambiar el orden puede cambiar el ámbito y el comportamiento.','Ajoutez, supprimez ou réordonnez les instructions. Le Lua conservé reste exécutable. L’ordre peut modifier la portée et le comportement.'));
+ const toolbar=create('div',dialog,undefined,'lvb-structural-tools'),cards=create('div',dialog,undefined,'lvb-structural-cards');
+ const previewLabel=create('details',dialog);previewLabel.open=true;create('summary',previewLabel,t('Generated Lua for this region','Lua generado de esta región','Lua généré pour cette région'));const preview=create('pre',previewLabel);
+ const status=create('p',dialog,'','lvb-structural-status');status.setAttribute('role','status');
+ const footer=create('footer',dialog,undefined,'lvb-structural-tools');
+ let apply;
+ function refresh(){
+  try{preview.textContent=previewSourceStructure(draft);status.textContent=t('Region syntax valid. Applying also checks the entire original program and existing Design edits.','Sintaxis de la región válida. Al aplicar también se comprueba el programa completo y las ediciones de Design.','Syntaxe de la région valide. L’application vérifie aussi le programme complet et les modifications Design.');if(apply)apply.disabled=false;}
+  catch(e){status.textContent=e.message;if(apply)apply.disabled=true;}
+ }
+ const rerender=()=>{draw();refresh();};
+ const options=()=>[['',t('Not connected','Sin conectar','Non connecté')],...draft.nodes.map(n=>[n.id,n.id+' · '+(names[n.type]||n.type)+(n.value?' · '+String(n.value).slice(0,50):'')])];
+ function draw(){
+  toolbar.replaceChildren();cards.replaceChildren();
+  if(draft.kind==='expression'){
+   const type=select(toolbar,expressionNodeTypes.map(n=>[n,names[n]]),'number',()=>{});
+   button(toolbar,t('Add node','Añadir nodo','Ajouter un nœud'),()=>{addExpressionNode(draft,type.value);rerender();});
+   const result=create('label',toolbar,t('Result socket','Socket resultado','Sortie résultat'));select(result,options(),draft.root,id=>{draft.root=id;rerender();});
+   button(toolbar,t('Remove unused','Quitar nodos sin uso','Supprimer les nœuds inutilisés'),()=>{pruneExpressionNodes(draft);rerender();});
+   for(const n of draft.nodes){
+    const card=create('article',cards,undefined,'lvb-structural-node');card.dataset.expressionNode=n.id;
+    const h=create('header',card,undefined,'lvb-structural-tools');create('b',h,n.id+' · '+names[n.type]);if(n.id===draft.root)create('small',h,t('RESULT','RESULTADO','RÉSULTAT'));
+    button(h,'×',()=>{removeExpressionNode(draft,n.id);rerender();}).setAttribute('aria-label',t('Remove node','Eliminar nodo','Supprimer le nœud'));
+    if(n.type==='binary'||n.type==='unary'||n.type==='boolean'){const ops=n.type==='binary'?binaryOperators:n.type==='unary'?unaryOperators:['true','false'];select(card,ops.map(o=>[o,o]),n.value,v=>{n.value=v;refresh();});}
+    else if(n.type==='retained'){create('pre',card,n.value);}
+    else if(n.type!=='nil')field(card,n.type==='call'?t('Function name','Nombre de función','Nom de fonction'):t('Value','Valor','Valeur'),n.value,v=>n.value=v,n.type==='text');
+    if(n.type==='call'){const count=create('label',card,t('Arguments','Argumentos','Arguments'));select(count,Array.from({length:9},(_,i)=>[String(i),String(i)]),String(n.inputs.length),v=>{const length=Number(v);n.inputs=Array.from({length},(_,i)=>n.inputs[i]||'');rerender();});}
+    n.inputs.forEach((from,i)=>{
+     const socket=create('label',card,(n.type==='binary'?['A','B'][i]:t('Input','Entrada','Entrée')+' '+(i+1))+' ← ');
+     const choices=options().filter(([id])=>id!==n.id);const input=select(socket,choices,from,v=>{try{connectExpression(draft,n.id,i,v);rerender();}catch(e){input.value=n.inputs[i];throw e;}});
+    });
+    create('small',card,t('Output','Salida','Sortie')+' → '+n.id);
+   }
+  }else{
+   const type=select(toolbar,statementTypes.map(n=>[n,names[n]]),'assign',()=>{});
+   button(toolbar,t('Add statement','Añadir instrucción','Ajouter une instruction'),()=>{addStatement(draft,type.value);rerender();});
+   for(let i=0;i<draft.items.length;i++){
+    const n=draft.items[i],card=create('article',cards,undefined,'lvb-structural-node');card.dataset.statementNode=n.id;
+    const h=create('header',card,undefined,'lvb-structural-tools');create('b',h,(i+1)+'. '+names[n.type]);
+    button(h,'↑',()=>{[draft.items[i-1],draft.items[i]]=[draft.items[i],draft.items[i-1]];rerender();}).disabled=i===0;
+    button(h,'↓',()=>{[draft.items[i+1],draft.items[i]]=[draft.items[i],draft.items[i+1]];rerender();}).disabled=i===draft.items.length-1;
+    button(h,'×',()=>{draft.items.splice(i,1);rerender();}).setAttribute('aria-label',t('Remove statement','Eliminar instrucción','Supprimer l’instruction'));
+    if(n.type==='retained')create('pre',card,n.code);
+    else {
+     if(['local','assign','call'].includes(n.type))field(card,t('Name','Nombre','Nom'),n.name,v=>n.name=v);
+     if(['local','assign','return','call','if','while'].includes(n.type))field(card,t('Expression','Expresión','Expression'),n.expression,v=>n.expression=v,true);
+     if(['if','while','do'].includes(n.type))field(card,t('Body (Lua)','Cuerpo (Lua)','Corps (Lua)'),n.body,v=>n.body=v,true);
+    }
+    button(card,t('Insert before','Insertar antes','Insérer avant'),()=>{addStatement(draft,type.value,i);rerender();});
+    button(card,t('Insert after','Insertar después','Insérer après'),()=>{addStatement(draft,type.value,i+1);rerender();});
+   }
+  }
+ }
+ const close=()=>{dialog.close();dialog.remove();};
+ dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+ button(footer,t('Cancel','Cancelar','Annuler'),close);
+ button(footer,t('Reset region','Restaurar región','Réinitialiser la région'),()=>{
+  const before=project.imported.semanticPatches;
+  try{if(resetSourceStructure(project,target))onSave();close();}catch(e){project.imported.semanticPatches=before;throw e;}
+ });
+ apply=button(footer,t('Apply structure','Aplicar estructura','Appliquer la structure'),()=>{
+  const before=project.imported.semanticPatches;
+  try{saveSourceStructure(project,draft);onSave();close();}catch(e){project.imported.semanticPatches=before;throw e;}
+ });apply.className='primary';draw();refresh();dialog.showModal();
+ return {dialog,draft};
+}
