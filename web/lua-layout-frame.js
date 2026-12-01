@@ -12,7 +12,8 @@
       // problem session. Source, Lua globals, images and timers stay local.
       let mathSession=options.mathSession,symbols=options.symbols;
       if(options.isolatedDiscovery){
-        symbols=structuredClone(symbols||{});
+        const input=symbols||{};symbols=structuredClone(Object.fromEntries(Object.entries(input).filter(([k])=>k!=='resources')));
+        symbols.resources=(input.resources||[]).map(r=>{if(!r.canvas)return {...r};const canvas=document.createElement('canvas');canvas.width=r.canvas.width;canvas.height=r.canvas.height;canvas.getContext('2d').drawImage(r.canvas,0,0);return {...r,canvas};});
         mathSession=window.TnsTiBasicMath?.createSession?.({language:options.language||'en',angleMode:'RAD'});
         if(mathSession){const values=options.mathSession?.variables||symbols.variables||{};for(const [name,value] of Object.entries(values))try{mathSession.variables[name.toLowerCase()]=structuredClone(value);}catch{/* Non-cloneable values cannot be shared with a probe. */}}
       }
@@ -38,6 +39,7 @@
           finally { if (!disposed) window.addEventListener('tns-document-variables-change', onVariablesChange); }
         },
         getCapture:()=>runtime?.getCapture?.(),
+        getRuntimeError:()=>error.textContent||null,
         sendEvent:(name,args=[])=>{
           if(disposed)throw Error('Preview is closed');
           if(name==='charIn')return runtime.charIn(String(args[0]??''));
