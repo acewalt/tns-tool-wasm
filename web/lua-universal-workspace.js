@@ -18,10 +18,10 @@ export function mountUniversalWorkspace(host,{project,lang='en',onSave,onError})
  const crumb=create('div',modal,undefined,'lvb-structural-tools'),layout=create('div',modal,undefined,'lvb-universal-layout'),sidebar=create('aside',layout),editor=create('section',layout);
  const details=create('details',modal);create('summary',details,t('Generated Lua preview','Vista previa del Lua generado','Aperçu Lua généré'));const preview=create('pre',details);
  const status=create('p',modal,'','lvb-structural-status');status.setAttribute('role','status');const footer=create('footer',modal,undefined,'lvb-structural-tools');
- let focus=model.root,page=0,clipboard=null,apply;
+ let focus=model.root,page=0,clipboard=null,dragId=null,apply;const socketPages=new Map();
  const refresh=()=>{try{const code=compileLuaSyntaxGraph(model);preview.textContent=code;status.textContent=t('Lua syntax valid. Runtime behavior still needs testing.','Sintaxis Lua válida. El comportamiento requiere pruebas de ejecución.','Syntaxe Lua valide. Le comportement doit être testé.');apply.disabled=false;}catch(e){status.textContent=e.message;apply.disabled=true;}};
  const redraw=()=>{draw();refresh();};
- const select=id=>{if(!model.nodes[id])return;focus=id;redraw();};
+ const select=id=>{if(!model.nodes[id])return;focus=id;draw();};
  const typeOptions=role=>socketTypes(role).map(k=>[k,labels[k]||k]);
  const change=(fn)=>{fn();redraw();};
  function draw(){
@@ -34,7 +34,7 @@ export function mountUniversalWorkspace(host,{project,lang='en',onSave,onError})
   const list=Object.values(model.nodes).filter(x=>!q||(line?x.line===Number(line[1]):caption(x).toLowerCase().includes(q)));
   const max=Math.max(0,Math.ceil(list.length/60)-1);page=Math.max(0,Math.min(max,page));
   const nav=create('div',sidebar,undefined,'lvb-structural-tools');btn(nav,'‹',()=>{page--;draw();}).disabled=page===0;create('small',nav,(page+1)+' / '+(max+1));btn(nav,'›',()=>{page++;draw();}).disabled=page===max;
-  for(const x of list.slice(page*60,(page+1)*60)){const b=btn(sidebar,caption(x),()=>select(x.id));b.className=x.id===focus?'is-selected':'';}
+  for(const x of list.slice(page*60,(page+1)*60)){const b=btn(sidebar,caption(x),()=>select(x.id));b.className=x.id===focus?'is-selected':'';if(x.parent){b.draggable=true;b.ondragstart=e=>{dragId=x.id;e.dataTransfer.setData('text/plain',x.id);e.dataTransfer.effectAllowed='copy';};b.ondragend=()=>dragId=null;}}
   const top=create('header',editor,undefined,'lvb-structural-tools');create('b',top,caption(n));
   if(n.parent){btn(top,t('Copy node','Copiar nodo','Copier nœud'),()=>{clipboard=n.id;draw();});const parent=model.nodes[n.parent],s=nodeSockets(parent).find(s=>s.name===n.socket);const types=selector(top,typeOptions(s.role),n.type);btn(top,t('Replace','Reemplazar','Remplacer'),()=>change(()=>{focus=replaceSyntaxNode(model,n.id,types.value);}));}
   if(clipboard&&model.nodes[clipboard])create('small',top,t('Copied: ','Copiado: ','Copié : ')+caption(model.nodes[clipboard]));
@@ -42,20 +42,23 @@ export function mountUniversalWorkspace(host,{project,lang='en',onSave,onError})
    const row=create('label',editor,key+' ', 'lvb-universal-field');
    if(typeof value==='boolean'){const e=create('input',row);e.type='checkbox';e.checked=value;e.onchange=()=>{n.fields[key]=e.checked;refresh();};}
    else if(key==='operator'||key==='indexer'){const values=key==='indexer'?['.',':']:n.type==='UnaryExpression'?['-','not','#']:['+','-','*','/','%','^','..','==','~=','<','>','<=','>=','and','or'];const e=selector(row,values.map(v=>[v,v]),value);e.onchange=()=>{n.fields[key]=e.value;refresh();};}
-   else {const e=create('input',row);e.value=value;e.oninput=()=>{n.fields[key]=e.value;refresh();};}
+   else {const e=create('input',row);e.value=value;e.onchange=()=>{n.fields[key]=e.value;refresh();};}
   }
   if(socketTypes('expression').includes(n.type)&&n.parent){const parent=model.nodes[n.parent],s=nodeSockets(parent).find(s=>s.name===n.socket);if(['expression','prefix','callee'].includes(s.role.replace(/\[\]|\?$/g,''))){const row=create('label',editor,t('Explicit parentheses (single result)','Paréntesis explícitos (un resultado)','Parenthèses explicites (un résultat)'),'lvb-universal-field');const e=create('input',row);e.type='checkbox';e.checked=n.grouped;e.onchange=()=>{n.grouped=e.checked;refresh();};}}
   for(const s of nodeSockets(n)){
-   const group=create('article',editor,undefined,'lvb-structural-node');create('b',group,s.name+' · '+s.role);
-   const v=n.slots[s.name],ids=s.list?v:v?[v]:[];
-   for(let i=0;i<ids.length;i++){
+   const group=create('article',editor,undefined,'lvb-structural-node');group.dataset.syntaxSocket=n.id+':'+s.name;create('b',group,s.name+' · '+s.role);
+   group.ondragover=e=>{if(dragId&&model.nodes[dragId]&&socketTypes(s.role).includes(model.nodes[dragId].type)){e.preventDefault();e.dataTransfer.dropEffect='copy';group.classList.add('is-drop-target');}};
+   group.ondragleave=()=>group.classList.remove('is-drop-target');group.ondrop=e=>{e.preventDefault();group.classList.remove('is-drop-target');const id=dragId;dragId=null;if(!id)return;try{duplicateSyntaxNode(model,id,n.id,s.name);redraw();}catch(err){status.textContent=err.message;}};
+   const v=n.slots[s.name],ids=s.list?v:v?[v]:[],key=n.id+':'+s.name,maxPage=Math.max(0,Math.ceil(ids.length/40)-1),sp=Math.min(maxPage,socketPages.get(key)||0);socketPages.set(key,sp);
+   if(maxPage){const nav=create('div',group,undefined,'lvb-structural-tools');btn(nav,'‹',()=>{socketPages.set(key,sp-1);draw();}).disabled=sp===0;create('small',nav,(sp+1)+' / '+(maxPage+1)+' · '+ids.length);btn(nav,'›',()=>{socketPages.set(key,sp+1);draw();}).disabled=sp===maxPage;}
+   for(let i=sp*40;i<Math.min(ids.length,(sp+1)*40);i++){
     const id=ids[i],child=model.nodes[id],row=create('div',group,undefined,'lvb-structural-tools');
-    btn(row,'● '+caption(child),()=>select(id));
+    const childButton=btn(row,'● '+caption(child),()=>select(id));childButton.draggable=true;childButton.ondragstart=e=>{dragId=id;e.dataTransfer.setData('text/plain',id);e.dataTransfer.effectAllowed='copy';};childButton.ondragend=()=>dragId=null;
     if(s.list){btn(row,'↑',()=>change(()=>moveSyntaxNode(model,id,-1))).disabled=i===0;btn(row,'↓',()=>change(()=>moveSyntaxNode(model,id,1))).disabled=i===ids.length-1;}
     if(s.list||s.optional)btn(row,'×',()=>change(()=>removeSyntaxNode(model,id)));
    }
    const bar=create('div',group,undefined,'lvb-structural-tools'),types=selector(bar,typeOptions(s.role));
-   btn(bar,s.list?t('Add socket node','Añadir nodo','Ajouter nœud'):v?t('Replace socket','Reemplazar socket','Remplacer connexion'):t('Connect node','Conectar nodo','Connecter nœud'),()=>change(()=>{insertSyntaxNode(model,n.id,s.name,types.value);}));
+   btn(bar,s.list?t('Add socket node','Añadir nodo','Ajouter nœud'):v?t('Replace socket','Reemplazar socket','Remplacer connexion'):t('Connect node','Conectar nodo','Connecter nœud'),()=>change(()=>{insertSyntaxNode(model,n.id,s.name,types.value);if(s.list)socketPages.set(key,Math.floor((n.slots[s.name].length-1)/40));}));
    if(clipboard&&model.nodes[clipboard]&&socketTypes(s.role).includes(model.nodes[clipboard].type))btn(bar,t('Connect copy','Conectar copia','Connecter copie'),()=>change(()=>duplicateSyntaxNode(model,clipboard,n.id,s.name)));
   }
   if(n.start!==null&&n.end!==null){const d=create('details',editor);create('summary',d,t('Original fragment','Fragmento original','Fragment original'));create('pre',d,model.source.slice(n.start,n.end));}
