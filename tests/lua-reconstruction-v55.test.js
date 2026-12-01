@@ -161,3 +161,27 @@ test('structural graph edits survive full Builder metadata export and execute th
  assert.ok(generated.includes('function untouched() return 42 end'));
  const runtime=await createLuaPreview(generated);try{assert.equal(runtime.call('f',[2]).value,23);assert.equal(runtime.call('untouched').value,42);}finally{runtime.close();}
 });
+
+
+test('universal graph edits preserve closure capture, self, generic loops and multi-return semantics in actual Lua preview',async()=>{
+ const {openUniversalLua,saveUniversalLua,compileLuaSyntaxGraph}=await import('../src/lua-visual-builder/lua-universal.js');
+ const source=[
+  'local function multi(...) return ... end',
+  'local obj={base=4}',
+  'function obj:run(x,...)',
+  ' local a,b=multi(...)',
+  ' local total=self.base+x+a+b',
+  ' for k,v in pairs({2,3}) do total=total+v end',
+  ' if x>1 then return total, (multi(7,8)), multi(9,10) elseif x==1 then return total else return 0 end',
+  'end',
+  'function compute(x) return obj:run(x,2,3) end'
+ ].join('\n');
+ const p=projectFromImport(analyzeLuaImport(source)),draft=openUniversalLua(p);
+ assert.equal(compileLuaSyntaxGraph(draft),source);
+ const n=Object.values(draft.nodes).find(n=>n.type==='NumericLiteral'&&n.fields.literal==='4');n.fields.literal='5';
+ const edited=saveUniversalLua(p,draft);assert.equal(edited,source.replace('base=4','base=5'));
+ const code=generateLua(p,{metadata:false}),restored=decodeProject(generateLua(p));
+ assert.equal(restored.imported.original,source);assert.equal(generateLua(restored,{metadata:false}),code);
+ assert.equal(compileLuaSyntaxGraph(openUniversalLua(restored)),edited);
+ const runtime=await createLuaPreview(code);try{assert.deepEqual(Array.from(runtime.call('compute',[2]).value),[17,7,9,10]);assert.equal(runtime.call('compute',[1]).value,16);}finally{runtime.close();}
+});
