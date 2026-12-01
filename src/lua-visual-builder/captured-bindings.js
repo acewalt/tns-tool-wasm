@@ -20,6 +20,13 @@ export function bindCapturedComponents(source, pages) {
   let editable=0;
   for(const pg of pages)for(const c of pg.components){
     const capture=c.captureBinding,call=calls.get(capture?.source?.start),method=capture?.source?.method||call?.base?.identifier?.name;
+    if(capture?.propertySources){
+      const labels={move:['x','y'],resize:['w','h'],text:['value','cursor','selection'],readOnly:['readOnly'],visible:['visible'],fontSize:['font size']};
+      capture.arguments=Object.entries(capture.propertySources).flatMap(([property,site])=>{
+        const n=calls.get(site?.start);return n?n.arguments.map((v,i)=>({...arg(v),label:labels[property]?.[i]||property,expression:source.slice(...v.range),callRange:{start:n.range[0],end:n.range[1]}})):[];
+      });
+      capture.status=capture.arguments.length?'Dynamic source linked':'Dynamic binding';continue;
+    }
     if(!call)continue;
     const sourceArgs=call.arguments.map(arg),labels=method==='drawString'?['text','x','y','alignment']:['fillRect','drawRect'].includes(method)?['x','y','w','h']:method==='drawLine'?['x1','y1','x2','y2']:method==='drawImage'?['image','x','y']:method==='drawArc'||method==='fillArc'?['x','y','w','h','startAngle','endAngle']:[];
     capture.arguments=sourceArgs.map((a,i)=>({...a,label:labels[i]||'argument '+(i+1),expression:source.slice(a.start,a.end)}));
