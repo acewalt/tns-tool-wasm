@@ -48,3 +48,15 @@
 .lvb-structural-dialog .lvb-structural-status{color:#c6d4e3;overflow-wrap:anywhere}
 .lvb-structural-dialog [data-drag-output]{border:1px solid #5cae91;border-radius:4px;padding:5px;cursor:grab;color:#b6e4cf}
 .lvb-source-node .lvb-structure-edit{font-size:11px;margin:3px 8px}
+
+/* Universal syntax graph: bounded page of nodes, focused typed sockets. */
+.lvb-universal-dialog .lvb-universal-layout{display:grid;grid-template-columns:minmax(160px,270px) minmax(0,1fr);gap:12px;min-height:240px;max-height:55vh;overflow:hidden}
+.lvb-universal-dialog .lvb-universal-layout>aside,.lvb-universal-dialog .lvb-universal-layout>section{min-width:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:6px}
+.lvb-universal-dialog .lvb-universal-layout>aside{border-right:1px solid #50647b}
+.lvb-universal-dialog .lvb-universal-layout>aside>button{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lvb-universal-dialog .lvb-universal-layout button.is-selected{background:#386d83;border-color:#9ac7d4}
+.lvb-universal-dialog .lvb-universal-field{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lvb-universal-dialog .lvb-universal-field input:not([type=checkbox]){flex:1}
+.lvb-universal-dialog [data-syntax-socket]{border-left:3px solid #65ac94}
+.lvb-universal-dialog [data-syntax-socket].is-drop-target{outline:2px solid #91c8ad}
+@media(max-width:620px){.lvb-universal-dialog .lvb-universal-layout{grid-template-columns:minmax(0,1fr);max-height:60vh;overflow:auto}.lvb-universal-dialog .lvb-universal-layout>aside{max-height:150px;border-right:0;border-bottom:1px solid #50647b}}
