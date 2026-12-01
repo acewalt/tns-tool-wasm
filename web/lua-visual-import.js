@@ -1,5 +1,6 @@
 import {projectFromCapture} from '../src/lua-visual-builder/capture.js?v=20261128-lua-reconstruction-v55';
 import {exploreScreens,parseExplorationSteps} from '../src/lua-visual-builder/capture-merge.js';
+import {discoverAutomatically,discoveryHints} from '../src/lua-visual-builder/automatic-discovery.js';
 import {generateLua} from '../src/lua-visual-builder/generator.js?v=20261128-lua-reconstruction-v55';
 import {analyzeLuaImport,projectFromImport,compareImported} from '../src/lua-visual-builder/importer.js?v=20261128-lua-reconstruction-v55';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -46,25 +47,30 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
  let originalRuntime,busy=false;
  const confirm=host.querySelector('[data-confirm-import]'),preview=host.querySelector('[data-original-preview]');
  const notice=document.createElement('p');notice.className='muted';notice.dataset.conversionNotice='';
- notice.textContent=t('Create visual project runs an isolated preview and reconstructs its actual screen. Original functions, events and calculations stay in Lua. Capture more screens to edit other states.','Crear proyecto visual ejecuta un preview aislado y reconstruye su pantalla real. Las funciones, eventos y cálculos originales se conservan en Lua. Captura más pantallas para editar otros estados.','Créer le projet visuel exécute un aperçu isolé et reconstruit son écran réel. Les fonctions, événements et calculs restent en Lua. Capturez d’autres écrans pour modifier les autres états.');
+ notice.textContent=t('Create visual project runs the Lua preview and optionally explores reachable keyboard states. Exploration is bounded, not proof of complete coverage. Original functions and calculations stay in Lua.','Crear proyecto visual ejecuta el preview Lua y puede explorar estados alcanzables por teclado. La exploración es limitada y no demuestra cobertura completa. Las funciones y cálculos originales se conservan en Lua.','Créer le projet visuel exécute Lua et peut explorer les états accessibles au clavier. L’exploration est limitée ; les fonctions originales restent en Lua.');
  diagnosticPanel.after(notice);
- const assisted=document.createElement('label');assisted.className='lvb-inline';assisted.innerHTML='<input type="checkbox" data-assisted-discovery>'+t('Discover keyboard screens with an approved sequence in the isolated preview (up to 12 keys / 8 s).','Descubrir pantallas con una secuencia aprobada en el preview aislado (hasta 12 teclas / 8 s).','Découvrir les écrans avec une séquence approuvée dans l’aperçu isolé (12 touches / 8 s maximum).');notice.after(assisted);
+ const auto=document.createElement('label');auto.className='lvb-inline';const autoCheck=document.createElement('input');autoCheck.type='checkbox';autoCheck.checked=true;autoCheck.dataset.autoDiscovery='';auto.append(autoCheck,document.createTextNode(t('Explore reachable screens automatically in disposable previews (bounded; runs Lua callbacks).','Explorar automáticamente pantallas alcanzables en previews descartables (con límites; ejecuta callbacks Lua).','Explorer automatiquement les écrans accessibles dans des aperçus jetables (limité ; exécute les callbacks Lua).')));notice.after(auto);
+ const staticInfo=document.createElement('p');staticInfo.className='muted';try{const hints=discoveryHints(report.source);staticInfo.textContent=t('Static evidence: ','Evidencia estática: ','Indices statiques : ')+hints.handlers.length+' '+t('handlers','eventos','événements')+' · '+hints.conditionCount+' '+t('conditions','condiciones','conditions')+' · '+hints.drawingCount+' '+t('drawing/style sites','llamadas gráficas/estilos','sites de dessin/style');}catch(e){staticInfo.textContent=e.message;autoCheck.checked=false;}auto.after(staticInfo);
+ const assisted=document.createElement('label');assisted.className='lvb-inline';assisted.innerHTML='<input type="checkbox" data-assisted-discovery>'+t('Discover keyboard screens with an approved sequence in the isolated preview (up to 12 keys / 8 s).','Descubrir pantallas con una secuencia aprobada en el preview aislado (hasta 12 teclas / 8 s).','Découvrir les écrans avec une séquence approuvée dans l’aperçu isolé (12 touches / 8 s maximum).');staticInfo.after(assisted);
  const planLabel=document.createElement('label');planLabel.className='lvb-inline';planLabel.hidden=true;
  const planInput=document.createElement('input');planInput.type='text';planInput.value='Enter';planInput.dataset.discoveryPlan='';planInput.setAttribute('aria-label',t('Discovery keyboard sequence','Secuencia de teclas para descubrir pantallas','Séquence de touches de découverte'));
  planLabel.append(t('Keys (Enter, Esc, Tab, Up, Down, Left, Right; separate with commas): ','Teclas (Enter, Esc, Tab, Up, Down, Left, Right; separadas por comas): ','Touches (Enter, Esc, Tab, Up, Down, Left, Right ; séparées par des virgules) : '),planInput);
  assisted.after(planLabel);assisted.querySelector('input').onchange=()=>{planLabel.hidden=!assisted.querySelector('input').checked;};
- async function startOriginal(){
-   if(originalRuntime)return originalRuntime;
+ async function startOriginal(force=false){
+   if(originalRuntime&&!force)return originalRuntime;
+   if(force){originalRuntime?.close?.();originalRuntime=null;}
    const slot=host.querySelector('[data-import-preview]');slot.innerHTML='<iframe title="Original Lua preview" src="./web/lua-layout-frame.html?v=20261128-lua-reconstruction-v55"></iframe><p></p>';
    originalRuntime=await onPreview(report.source,slot.querySelector('iframe'),slot.querySelector('p'),{capture:{maxMs:120000,maxOperations:250000,maxFrames:300,sampleMs:400}});
    if(!originalRuntime?.captureScreen)throw Error(t('The original preview could not start.','No se pudo iniciar el preview original.','L’aperçu original n’a pas démarré.'));
    reconstruct.disabled=false;return originalRuntime;
  }
+ function alreadyPreviewed(){return !!originalRuntime;}
  async function convertRunningScreen(){
    if(busy)return;busy=true;confirm.disabled=true;preview.disabled=true;reconstruct.disabled=true;
    notice.textContent=t('Reconstructing the running screen…','Reconstruyendo la pantalla en ejecución…','Reconstruction de l’écran en cours…');
    try{
      const steps=assisted.querySelector('input').checked?parseExplorationSteps(planInput.value):[];
+     const automatic=autoCheck.checked&&!steps.length&&!alreadyPreviewed();
      const alreadyRunning=!!originalRuntime,controller=await startOriginal();
      // Let boot animations reach a stable frame. This is bounded; animation
      // frames are observations of one screen, never invented numeric pages.
@@ -80,7 +86,11 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
      if(!frame?.operations?.some(op=>op.renderCommands?.length||op.method==='D2Editor'))throw Error(t('No visible screen was captured. Use Visual Capture to navigate the original first.','No se capturó una pantalla visible. Usa Captura visual para navegar primero por el original.','Aucun écran visible capturé. Naviguez d’abord dans la capture visuelle.'));
      const session={format:'tns-lua-capture-session',version:1,original:report.source,screens:[{id:'current',name:t('Current screen','Pantalla actual','Écran actuel'),frame,thumbnail:frame.thumbnail}],transitions:[]};
      if(steps.length){const observed=await exploreScreens(controller,{steps,sendEvent:e=>controller.sendEvent(e.type,e.args||[])});if(observed.screens.length){session.screens=observed.screens;session.transitions=observed.transitions;}}
-     const project=projectFromCapture(report,session);project.imported.accepted=[...accepted];
+     if(automatic){
+       const observed=await discoverAutomatically({source:report.source,initial:controller,openPreview:async()=>{const rt=await startOriginal(true);await new Promise(r=>setTimeout(r,900));return rt;},maxMs:45000,maxAttempts:16,maxScreens:8,onProgress:p=>{notice.textContent=t('Exploring: ','Explorando: ','Exploration : ')+p.screens+' '+t('observed screens','pantallas observadas','écrans observés')+' · '+p.attempts+' '+t('paths','rutas','chemins');}});
+       session.screens=observed.screens;session.transitions=observed.transitions;session.discovery=observed.discovery;
+     }
+     const project=projectFromCapture(report,session);project.imported.accepted=[...accepted];if(session.discovery)project.imported.capture.discovery=session.discovery;
      onCreate(project);
    }catch(error){notice.textContent=error.message;onError(error);}
    finally{busy=false;confirm.disabled=false;preview.disabled=false;reconstruct.disabled=!originalRuntime;}
