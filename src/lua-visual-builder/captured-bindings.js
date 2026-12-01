@@ -20,7 +20,11 @@ export function bindCapturedComponents(source, pages) {
   let editable=0;
   for(const pg of pages)for(const c of pg.components){
     const capture=c.captureBinding,call=calls.get(capture?.source?.start),method=capture?.source?.method||call?.base?.identifier?.name;
-    if(!call || !['drawString','fillRect','drawRect','drawLine'].includes(method))continue;
+    if(!call)continue;
+    const sourceArgs=call.arguments.map(arg),labels=method==='drawString'?['text','x','y','alignment']:['fillRect','drawRect'].includes(method)?['x','y','w','h']:method==='drawLine'?['x1','y1','x2','y2']:method==='drawImage'?['image','x','y']:method==='drawArc'||method==='fillArc'?['x','y','w','h','startAngle','endAngle']:[];
+    capture.arguments=sourceArgs.map((a,i)=>({...a,label:labels[i]||'argument '+(i+1),expression:source.slice(a.start,a.end)}));
+    capture.sharedCount=occurrences.get(call.range[0])||1;
+    if(!['drawString','fillRect','drawRect','drawLine'].includes(method))continue;
     const args=call.arguments.map(arg),coordinates=method==='drawString'?[1,2]:[0,1,2,3];
     // One helper may draw dozens of rows. Moving its shared source expression
     // must not silently move every row when the user selects just one of them.
@@ -44,5 +48,14 @@ export function bindCapturedComponents(source, pages) {
     capture.status='Source linked';editable++;
   }
   bindCapturedStyles(pages,calls,arg);
+  // Expose the actual active style expressions even when they are dynamic.
+  for(const pg of pages){const byOrder=new Map(pg.components.map(c=>[c.captureBinding?.operation,c]));let color=null,font=null;
+   for(const op of pg.captureFrame?.operations||[]){const call=calls.get(op.source?.start);
+    if(op.method==='setColorRGB')color=call?.arguments.map(arg)||null;
+    if(op.method==='setFont')font=call?.arguments.map(arg)||null;
+    const c=byOrder.get(op.order);if(!c?.captureBinding)continue;
+    c.captureBinding.styleArguments=[...(color||[]).map((a,i)=>({...a,label:'RGB '+['R','G','B'][i]})),...(c.type==='Label'?(font||[]).map((a,i)=>({...a,label:['font family','font style','font size'][i]||'font argument '+(i+1)})):[])].map(a=>({...a,expression:source.slice(a.start,a.end)}));
+   }
+  }
   return editable;
 }
