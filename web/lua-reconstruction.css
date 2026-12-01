@@ -28,3 +28,23 @@
 [data-theme=light] .lvb-source-node{background:#eff4fa;color:#152d43}[data-theme=light] .lvb-source-node code{color:#152d43}[data-theme=light] .lvb-source-node header{color:white}
 
 .lvb-native-logic{display:grid;grid-template-rows:auto minmax(0,1fr)}.lvb-native-logic>header{padding:6px 12px;border-bottom:1px solid var(--vb-border)}.lvb-native-logic>[data-logic-workspace]{min-width:0;min-height:0;overflow:hidden}
+
+/* Source-backed structural editor, deliberately separated from Design. */
+.lvb-structural-dialog{box-sizing:border-box;width:min(1120px,94vw);max-width:94vw;max-height:90vh;overflow:auto;background:#18212e;color:#e5edf6;border:1px solid #50647b;border-radius:12px;padding:18px;box-shadow:0 18px 70px #0009}
+.lvb-structural-dialog::backdrop{background:#080d17b8}
+.lvb-structural-dialog .lvb-structural-header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;font-size:16px;margin-bottom:8px}
+.lvb-structural-dialog .lvb-structural-header span,.lvb-structural-dialog small{color:#a8bdd1;font-size:12px}
+.lvb-structural-dialog .lvb-structural-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.lvb-structural-dialog .lvb-structural-tools label{display:flex;align-items:center;gap:6px}
+.lvb-structural-dialog .lvb-structural-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));align-items:start;gap:10px;max-height:48vh;overflow:auto;padding:4px}
+.lvb-structural-dialog .lvb-structural-node{min-width:0;background:#253448;border:1px solid #597389;border-radius:8px;overflow:hidden;padding:10px;display:grid;gap:8px}
+.lvb-structural-dialog .lvb-structural-node>header{margin:0 -10px 0;padding:0 10px 8px;border-bottom:1px solid #597389}
+.lvb-structural-dialog .lvb-structural-node>header b{margin-right:auto}
+.lvb-structural-dialog .lvb-structural-node label{display:grid;gap:4px;font-size:12px;color:#bcd0e2}
+.lvb-structural-dialog button,.lvb-structural-dialog input,.lvb-structural-dialog select,.lvb-structural-dialog textarea{box-sizing:border-box;min-width:0;max-width:100%;font:inherit;color:inherit;background:#111c2b;border:1px solid #57718b;border-radius:5px;padding:6px 8px}
+.lvb-structural-dialog button{cursor:pointer}.lvb-structural-dialog button:disabled{opacity:.45;cursor:default}.lvb-structural-dialog button.primary{background:#2c6190}
+.lvb-structural-dialog textarea{resize:vertical;min-height:44px}
+.lvb-structural-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;background:#111c2b;border-radius:5px;padding:8px;font:12px/1.45 monospace;margin:4px 0}
+.lvb-structural-dialog .lvb-structural-status{color:#c6d4e3;overflow-wrap:anywhere}
+.lvb-structural-dialog [data-drag-output]{border:1px solid #5cae91;border-radius:4px;padding:5px;cursor:grab;color:#b6e4cf}
+.lvb-source-node .lvb-structure-edit{font-size:11px;margin:3px 8px}
