@@ -185,7 +185,7 @@ export function compileExpressionGraph(model){
 
 const blockPrefix='function __tns_edit__(...) while true do\n',blockSuffix='\nend end';
 function parseBlock(source){return parse(blockPrefix+source+blockSuffix,opts).body[0].body[0].body;}
-export const statementTypes=['local','assign','return','call','if','while','do','break'];
+export const statementTypes=['local','assign','return','call','if','while','do','break','for','repeat'];
 function blockTree(source){
  const nodes=parseBlock(source),items=[];let last=0,serial=0;
  const slice=n=>source.slice(n.range[0]-blockPrefix.length,n.range[1]-blockPrefix.length);
@@ -201,24 +201,32 @@ function blockTree(source){
    const name=luaName(n.expression.base),tail=source.slice(n.expression.base.range[1]-blockPrefix.length,end),match=/^\s*\(([\s\S]*)\)$/.exec(tail);
    if(match){item.type='call';item.name=name;item.expression=match[1];}
   }else if(n.type==='DoStatement'){item.type='do';item.body=item.code.slice(2,-3);}
+  else if(n.type==='ForNumericStatement'){
+   const tail=source.slice((n.step||n.end).range[1]-blockPrefix.length,end),match=/^\s*\)*\s*do\b/.exec(tail);
+   if(match){item.type='for';item.name=n.variable.name;item.from=slice(n.start);item.to=slice(n.end);item.step=n.step?slice(n.step):'';item.body=tail.slice(match[0].length,-3);}
+  }else if(n.type==='RepeatStatement'){
+   const before=source.slice(start+6,n.condition.range[0]-blockPrefix.length),match=/\buntil\s*\(*\s*$/.exec(before);
+   if(match&&!match[0].includes('--')){item.type='repeat';item.expression=slice(n.condition);item.body=before.slice(0,match.index);}
+  }
   else if(n.type==='WhileStatement'||n.type==='IfStatement'&&n.clauses.length===1){
    const condition=n.type==='WhileStatement'?n.condition:n.clauses[0].condition;
    const tail=source.slice(condition.range[1]-blockPrefix.length,end),match=(n.type==='WhileStatement'?/^\s*\)*\s*do\b/:/^\s*\)*\s*then\b/).exec(tail);
    if(match){item.type=n.type==='WhileStatement'?'while':'if';item.expression=slice(condition);item.body=tail.slice(match[0].length,-3);}
   }
   // Complex original statements still retain exact source and execution.
-  item.initial=JSON.stringify({type:item.type,name:item.name,expression:item.expression,body:item.body});
+  item.initial=statementSignature(item);
   items.push(item);last=end;
  }
  return {kind:'block',items,nextId:serial,after:source.slice(last)};
 }
 export function addStatement(model,type,index=model.items.length){
  if(!statementTypes.includes(type))throw Error('Unknown statement type');
- const item={id:'i'+(++model.nextId),type,name:type==='call'?'print':'x',expression:type==='if'||type==='while'?'true':type==='call'?'""':'0',body:'-- Add instructions here',before:''};
+ const item={id:'i'+(++model.nextId),type,name:type==='call'?'print':type==='for'?'i':'x',expression:['if','while','repeat'].includes(type)?'true':type==='call'?'""':'0',body:'-- Add instructions here',from:'1',to:'10',step:'',before:''};
  model.items.splice(Math.max(0,Math.min(index,model.items.length)),0,item);return item.id;
 }
+const statementSignature=n=>JSON.stringify({type:n.type,name:n.name,expression:n.expression,body:n.body,from:n.from,to:n.to,step:n.step});
 function statementCode(n){
- if(n.code!==undefined&&n.initial===JSON.stringify({type:n.type,name:n.name,expression:n.expression,body:n.body}))return n.code;
+ if(n.code!==undefined&&n.initial===statementSignature(n))return n.code;
  if(n.type==='retained'){parseBlock(n.code);return n.code;}
  const expr=()=>{parseExpression(n.expression);return n.expression;};
  if(n.type==='local'||n.type==='assign'){if(!isName(n.name))throw Error('Invalid assignment variable');return (n.type==='local'?'local ':'')+n.name+' = '+expr();}
@@ -227,6 +235,8 @@ function statementCode(n){
  if(n.type==='call'){if(!isPath(n.name))throw Error('Invalid function path');return n.name+'('+list()+')';}
  if(n.type==='if'||n.type==='while'){parseBlock(n.body);return n.type+' '+expr()+(n.type==='if'?' then\n':' do\n')+n.body+'\nend';}
  if(n.type==='do'){parseBlock(n.body);return 'do\n'+n.body+'\nend';}
+ if(n.type==='repeat'){parseBlock(n.body);return 'repeat\n'+n.body+'\nuntil '+expr();}
+ if(n.type==='for'){if(!isName(n.name))throw Error('Invalid loop variable');parseExpression(n.from);parseExpression(n.to);if(n.step.trim())parseExpression(n.step);parseBlock(n.body);return 'for '+n.name+' = '+n.from+', '+n.to+(n.step.trim()?', '+n.step:'')+' do\n'+n.body+'\nend';}
  if(n.type==='break')return 'break';
  throw Error('Invalid statement type');
 }
@@ -243,10 +253,11 @@ export function compileStatementGraph(model){
  // the surrounding block owns and validates the resulting source patch.
 export function openExpressionDraft(source,{scalarContext=false}={}){
  const {root,text}=parseExpression(source);
- if(!scalarContext&&!singleResult.has(root.type)&&!text.slice(7,root.range[0]).includes('('))throw Error('This expression can return multiple values. Keep the expression list or explicitly group the scalar result.');
+ if(!scalarContext&&!singleResult.has(root.type)&&!/^\s*\(/.test(text.slice(7,root.range[0])))throw Error('This expression can return multiple values. Keep the expression list or explicitly group the scalar result.');
  const model=expressionTree(source);
  return {...model,fragment:source,baseline:JSON.stringify(model),foldedEdits:0};
 }
+export function openBlockDraft(source){const model=blockTree(source);return {...model,fragment:source,baseline:JSON.stringify(model),foldedEdits:0};}
 export function openSourceStructure(project,target){
  const {actual,fragment,version,inside}=currentRegion(project,target);
  const model=actual.kind==='expression'?expressionTree(fragment):blockTree(fragment);
