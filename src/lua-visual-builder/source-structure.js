@@ -11,7 +11,17 @@ const keywords=new Set('and break do else elseif end false for function if in lo
 const isName=s=>typeof s==='string'&&/^[A-Za-z_][A-Za-z0-9_]*$/.test(s)&&!keywords.has(s);
 const isPath=s=>typeof s==='string'&&s.split('.').every(isName);
 const isBinary=n=>['BinaryExpression','LogicalExpression'].includes(n.type);
-const isExpression=n=>isBinary(n)||n.type==='UnaryExpression';
+const singleResult=new Set(['NumericLiteral','StringLiteral','BooleanLiteral','NilLiteral','Identifier','IndexExpression','MemberExpression','TableConstructorExpression','BinaryExpression','LogicalExpression','UnaryExpression']);
+function isExpression(n,p){
+ if(!p)return false;
+ const scalar=isBinary(p)&&(p.left===n||p.right===n)||p.type==='UnaryExpression'&&p.argument===n||p.condition===n||p.type==='ForNumericStatement'&&[p.start,p.end,p.step].includes(n)||p.type==='IndexExpression'&&p.index===n||p.type==='TableKey'&&p.key===n||['TableKey','TableKeyString'].includes(p.type)&&p.value===n;
+ const list=['AssignmentStatement','LocalStatement'].includes(p.type)?p.init:['ReturnStatement','CallExpression','StringCallExpression','TableCallExpression'].includes(p.type)?p.arguments:p.type==='ForGenericStatement'?p.iterators:null;
+ const rvalue=scalar||Array.isArray(list)&&list.includes(n)||p.type==='TableValue'&&p.value===n;
+ if(!rvalue)return false;
+ // Last call/vararg in a list can yield several results. Do not turn that
+ // slot into a single-value expression graph implicitly.
+ return singleResult.has(n.type)||(scalar||Array.isArray(list)&&list.indexOf(n)>=0&&list.indexOf(n)<list.length-1)&&['CallExpression','StringCallExpression','TableCallExpression','VarargLiteral'].includes(n.type);
+}
 const clone=x=>JSON.parse(JSON.stringify(x));
 const overlap=(a,b)=>a.start<b.end&&b.start<a.end;
 const key=t=>[t.kind,t.start,t.end].join(':');
@@ -36,18 +46,18 @@ export function sourceStructureTargets(source,unitId){
  };
  const bodyTarget=(body,label)=>body?.length?target('block',body[0].range[0],body.at(-1).range[1],label):null;
  const block=bodyTarget(root.body,'Program / function body');
- function visit(n){
-  if(isExpression(n))byNode.set(nodeId(n),target('expression',...n.range,'Expression L'+n.loc.start.line));
+ function visit(n,parent=null){
+  if(isExpression(n,parent))byNode.set(nodeId(n),target('expression',...n.range,'Expression L'+n.loc.start.line));
   if(n!==root&&n.type==='FunctionDeclaration')return;
   if(Array.isArray(n.body))for(const s of n.body){
    byNode.set(statementId(s),target('block',...s.range,'Statement L'+s.loc.start.line));
   }
-  for(const c of astChildren(n))visit(c);
+  for(const c of astChildren(n))visit(c,n);
  }
  visit(root);
  // Clause bodies are traversed too. Prefer expression targets for expression
  // nodes and statement targets for call statements, never a call argument.
- const result={block,byNode,all};i.targets.set(unitId,result);return result;
+ const result={block,byNode,all};i.targets.set(unitId,result);if(i.targets.size>4)i.targets.delete(i.targets.keys().next().value);return result;
 }
 function resolve(source,t){
  const actual=sourceStructureTargets(source,t.unitId).all.get(key(t));
@@ -56,8 +66,18 @@ function resolve(source,t){
 function currentRegion(project,t){
  const original=project.imported.original,actual=resolve(original,t),patches=project.imported.semanticPatches||[];
  const exact=patches.find(p=>p.kind==='structure'&&p.start===actual.start&&p.end===actual.end);
- for(const p of patches)if(p!==exact&&(overlap(p,actual)||(p.wrap||[]).some(([start,end])=>overlap({start,end},actual))))throw Error('This region overlaps an existing source edit. Reset that edit or edit a different region.');
- return {actual,exact,fragment:exact?exact.replacement:original.slice(actual.start,actual.end)};
+ const inside=[];
+ for(const p of patches){
+  const spans=[p,...(p.wrap||[]).map(([start,end])=>({start,end}))];
+  if(!spans.some(s=>overlap(s,actual)))continue;
+  if(spans.some(s=>s.start<actual.start||s.end>actual.end))throw Error('This region overlaps an enclosing source edit. Reopen the enclosing region instead.');
+  inside.push(p);
+ }
+ // Fold contained token or structural edits into the larger region. This
+ // retains their actual Lua instead of reverting earlier changes.
+ const edited=inside.length?applySourcePatches(original,inside):original;
+ const fragment=edited.slice(actual.start,actual.end+edited.length-original.length);
+ return {actual,exact,inside,fragment,version:JSON.stringify(inside)};
 }
 function parseExpression(source){
  const prefix='return ',ast=parse(prefix+source,{...opts,comments:true});
@@ -162,7 +182,7 @@ function blockTree(source){
   const start=n.range[0]-blockPrefix.length,end=n.range[1]-blockPrefix.length;
   const item={id:'i'+(++serial),type:'retained',code:source.slice(start,end),before:source.slice(last,start)};
   // Simple statements are typed; retain the exact original syntax until edited.
-  if(['LocalStatement','AssignmentStatement'].includes(n.type)&&n.variables.length===1&&n.variables[0].type==='Identifier'&&n.init.length===1){
+  if(['LocalStatement','AssignmentStatement'].includes(n.type)&&n.variables.length===1&&n.variables[0].type==='Identifier'&&n.init.length===1&&/^\s*=/.test(source.slice(n.variables[0].range[1]-blockPrefix.length,end))){
    item.type=n.type==='LocalStatement'?'local':'assign';item.name=n.variables[0].name;item.expression=source.slice(n.variables[0].range[1]-blockPrefix.length,end).replace(/^\s*=\s*/,'');
   }else if(n.type==='ReturnStatement'&&n.arguments.length===1){item.type='return';item.expression=item.code.replace(/^return\s*/,'');}
   else if(n.type==='BreakStatement')item.type='break';
@@ -199,21 +219,22 @@ export function compileStatementGraph(model){
  const out=model.items.length?code:'do end\n'+code;parseBlock(out);return out;
 }
 export function openSourceStructure(project,target){
- const {actual,fragment}=currentRegion(project,target);
+ const {actual,fragment,version,inside}=currentRegion(project,target);
  const model=actual.kind==='expression'?expressionTree(fragment):blockTree(fragment);
- return {...model,target:actual,fragment,baseline:JSON.stringify(model)};
+ return {...model,target:actual,fragment,version,foldedEdits:inside.length,baseline:JSON.stringify(model)};
 }
 function snapshot(model){
- const {target,fragment,baseline,...draft}=model;return JSON.stringify(draft);
+ const {target,fragment,baseline,version,foldedEdits,...draft}=model;return JSON.stringify(draft);
 }
 export function previewSourceStructure(model){
  return snapshot(model)===model.baseline?model.fragment:model.kind==='expression'?'('+compileExpressionGraph(model)+')':compileStatementGraph(model);
 }
 export function saveSourceStructure(project,model){
- const {actual,exact,fragment}=currentRegion(project,model.target);
- if(fragment!==model.fragment)throw Error('Source region changed; reopen the structural editor');
+ const {actual,fragment,inside,version}=currentRegion(project,model.target);
+ if(fragment!==model.fragment||version!==model.version)throw Error('Source region changed; reopen the structural editor');
  const original=project.imported.original,replacement=previewSourceStructure(model);
- const patches=(project.imported.semanticPatches||[]).filter(p=>p!==exact);
+ if(snapshot(model)===model.baseline)return applySourcePatches(original,project.imported.semanticPatches||[]);
+ const patches=(project.imported.semanticPatches||[]).filter(p=>!inside.includes(p));
  if(replacement!==original.slice(actual.start,actual.end))patches.push({start:actual.start,end:actual.end,replacement,kind:'structure',value:actual.kind});
  // Validate the entire program before mutation, including original scopes,
  // break/return placement and the other source token patches.
