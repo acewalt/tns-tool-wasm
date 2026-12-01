@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sourceFunctions,sourceFunctionGraph,setSourceField} from '../src/lua-visual-builder/source-graph.js';
+import {sourceFunctions,sourceProgramUnits,sourceFunctionGraph,setSourceField,applySourcePatches} from '../src/lua-visual-builder/source-graph.js';
 import {analyzeLuaImport,projectFromImport} from '../src/lua-visual-builder/importer.js';
 import {generateLua} from '../src/lua-visual-builder/generator.js';
 import {component,page,decodeProject} from '../src/lua-visual-builder/model.js';
@@ -110,4 +110,40 @@ test('missing frame breaks transition evidence instead of linking unrelated stat
  const frames=[captureFrame('Home'),null,captureFrame('Results')];let index=0;
  const observed=await exploreScreens({captureScreen:()=>frames[index]},{steps:parseExplorationSteps('Enter, Right'),sendEvent:()=>{index++;},wait:async()=>{}});
  assert.equal(observed.screens.length,2);assert.equal(observed.transitions.length,0);
+});
+
+
+test('program initialization and every nested function are independently indexed and editable',()=>{
+ const source='local start=2\nsettings={x=1,2,3}\nfunction outer(a,b,c) local function inner(x) return x+1 end return a+b+c+inner(start) end\nstart=start+1';
+ const units=sourceProgramUnits(source);assert.equal(units.length,3);assert.equal(sourceFunctions(source).length,2);assert.equal(units[2].owner,units[1].id);
+ const chunk=sourceFunctionGraph(source,'chunk'),outer=sourceFunctionGraph(source,units[1].id);
+ assert.ok(chunk.nodes.some(n=>n.kind==='Local Variable'));assert.ok(chunk.nodes.some(n=>n.kind==='Create Table'));assert.ok(chunk.nodes.some(n=>n.subgraph===units[1].id));assert.ok(outer.nodes.some(n=>n.subgraph===units[2].id));
+ for(const unit of units){const g=sourceFunctionGraph(source,unit.id),ids=new Set(g.nodes.map(n=>n.id));assert.equal(ids.size,g.nodes.length);assert.ok(g.edges.every(e=>ids.has(e.from)&&ids.has(e.to)));assert.ok(g.nodes.every(n=>n.code===source.slice(n.start,n.end)));}
+ const p={imported:{original:source}},field=chunk.nodes.find(n=>n.kind==='Constant'&&n.fields[0]?.value===2).fields[0];setSourceField(p,field,5);
+ assert.equal(applySourcePatches(source,p.imported.semanticPatches),source.replace('start=2','start=5'));
+ assert.equal(sourceFunctionGraph('','chunk').nodes.length,1);
+});
+
+test('large program index does not truncate functions or collide nested expression node identities',()=>{
+ const source=Array.from({length:400},(_,i)=>'function f'+i+'(x) return x+'+i+' end').join('\n')+'\nfunction big(x)\n'+Array.from({length:2500},()=> 'x=x+1').join('\n')+'\nreturn x end';
+ const units=sourceProgramUnits(source);assert.equal(units.length,402);const g=sourceFunctionGraph(source,units.at(-1).id);
+ assert.equal(g.nodes.length,12503);assert.equal(new Set(g.nodes.map(n=>n.id)).size,g.nodes.length);assert.equal(applySourcePatches(source,[]),source);
+});
+
+test('operator and negative constant edits preserve the visual expression grouping in the Lua runtime',async()=>{
+ const source='function calc(a,b,c) return a+b*c end\nfunction power() return 2^2 end';
+ const p={imported:{original:source}},funcs=sourceFunctions(source);
+ const g=sourceFunctionGraph(source,funcs[0].id),op=g.nodes.find(n=>n.label==='*'&&n.fields[0]?.kind==='operator').fields[0];
+ setSourceField(p,op,'+');const pg=sourceFunctionGraph(source,funcs[1].id),num=pg.nodes.find(n=>n.fields[0]?.kind==='number').fields[0];setSourceField(p,num,-3);
+ const generated=applySourcePatches(source,p.imported.semanticPatches);assert.match(generated,/\(\(-?b\)\+\(c\)\)/);
+ const runtime=await createLuaPreview(generated);try{assert.equal(runtime.call('calc',[1,2,3]).value,6);assert.equal(runtime.call('power').value,9);}finally{runtime.close();}
+ setSourceField(p,op,'*');setSourceField(p,num,2);assert.equal(applySourcePatches(source,p.imported.semanticPatches),source);
+});
+
+test('nested precedence edits compose with changes to an operand without losing source ranges',()=>{
+ const source='local x=2+3*4',p={imported:{original:source}},g=sourceFunctionGraph(source,'chunk');
+ const plus=g.nodes.find(n=>n.label==='+'&&n.fields[0]?.kind==='operator').fields[0],mul=g.nodes.find(n=>n.label==='*'&&n.fields[0]?.kind==='operator').fields[0],lit=g.nodes.find(n=>n.fields[0]?.value===4).fields[0];
+ setSourceField(p,plus,'^');setSourceField(p,mul,'-');setSourceField(p,lit,10);
+ assert.equal(applySourcePatches(source,p.imported.semanticPatches),'local x=((2)^((3)-(10)))');
+ assert.throws(()=>applySourcePatches(source,[{start:8,end:13,replacement:'1'},{start:10,end:11,replacement:'2'}]),/Overlapping/);
 });
