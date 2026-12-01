@@ -12647,7 +12647,7 @@ async function createLuaJsPreviewRuntime(code, ctx, canvas, logEl, symbols = {},
       if (!reportedMathErrors.has(message)) { reportedMathErrors.add(message); appendPreviewLog(logEl, message); }
     },
   });
-  attachLuaJsD2Editor(d2EditorTable, nativeEditors);
+  attachLuaJsD2Editor(d2EditorTable, nativeEditors, visualCapture);
   if (!global.lua_tableget(timerTable, "getMilliSecCounter")) {
     const startedAt = performance.now();
     global.lua_tableset(timerTable, "getMilliSecCounter", () => [Math.round(performance.now() - startedAt)]);
@@ -15483,7 +15483,7 @@ function luaJsTableToArray(table) {
   return values;
 }
 
-function attachLuaJsD2Editor(d2EditorTable, nativeEditors) {
+function attachLuaJsD2Editor(d2EditorTable, nativeEditors, capture=null) {
   const createEditor = () => {
     const state = {
       text: "",
@@ -15498,25 +15498,30 @@ function attachLuaJsD2Editor(d2EditorTable, nativeEditors) {
       fontSize: 10,
       filterTable: null,
     };
+    const note=property=>{if(capture){const site=capture.currentSite();if(site)(state.captureSources||={})[property]=site;else if(state.captureSources)delete state.captureSources[property];}};
     const editor = window.lua_newtable();
     nativeEditors.push(state);
     window.lua_tableset(editor, "__nativeState", state);
     window.lua_tableset(editor, "move", (_self, x, y) => {
+      note("move");
       state.x = Number(x) || 0;
       state.y = Number(y) || 0;
       return [];
     });
     window.lua_tableset(editor, "resize", (_self, w, h) => {
+      note("resize");
       state.w = Math.max(1, Number(w) || 1);
       state.h = Math.max(1, Number(h) || 1);
       return [];
     });
     window.lua_tableset(editor, "setText", (_self, text) => {
+      note("text");
       state.text = String(text ?? "");
       state.cursor = state.text.length;
       return [];
     });
     window.lua_tableset(editor, "setExpression", (_self, text, cursor, selectionStart) => {
+      note("text");
       state.text = String(text ?? "");
       state.cursor = clampLuaJsCursor(state, cursor ?? selectionStart ?? state.text.length);
       return [];
@@ -15538,6 +15543,7 @@ function attachLuaJsD2Editor(d2EditorTable, nativeEditors) {
       return [];
     });
     window.lua_tableset(editor, "setReadOnly", (_self, value) => {
+      note("readOnly");
       state.readOnly = Boolean(value);
       return [];
     });
@@ -15547,11 +15553,13 @@ function attachLuaJsD2Editor(d2EditorTable, nativeEditors) {
     });
     window.lua_tableset(editor, "hasFocus", () => [state.focused]);
     window.lua_tableset(editor, "setVisible", (_self, value) => {
+      note("visible");
       state.visible = Boolean(value);
       return [];
     });
     window.lua_tableset(editor, "isVisible", () => [state.visible]);
     window.lua_tableset(editor, "setFontSize", (_self, value) => {
+      note("fontSize");
       state.fontSize = Number(value) || state.fontSize;
       return [];
     });
