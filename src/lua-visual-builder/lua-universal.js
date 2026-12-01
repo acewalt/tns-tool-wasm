@@ -175,7 +175,7 @@ export function compileLuaSyntaxGraph(m){return compileTree(m).source;}
 // Source is detached deliberately: inserting it causes a parent to regenerate.
 function templateTree(type,role){
  let code=templates[type],pick;
- if(type==='FunctionDeclaration'&&roleBase(role)==='expression')code='function() end';
+ if(type==='FunctionDeclaration'&&['expression','prefix','callee'].includes(roleBase(role)))code='function() end';
  if(roleBase(role)==='statement'){code='while true do\n'+code+'\nend';pick=m=>m.nodes[m.nodes[m.root].slots.body[0]].slots.body[0];}
  else if(roleBase(role)==='clause'){
   code=type==='IfClause'?'if true then end':type==='ElseifClause'?'if true then elseif true then end':'if true then else end';
@@ -197,7 +197,7 @@ function transplant(model,other,id,parent,socket){
  for(const s of nodeSockets(src)){const v=src.slots[s.name];n.slots[s.name]=s.list?v.map(k=>transplant(model,other,k,newId,s.name)):v?transplant(model,other,v,newId,s.name):null;}
  return newId;
 }
-function erase(m,id){if(!id)return;for(const c of flatten(m.nodes[id]))erase(m,c);delete m.nodes[id];}
+function erase(m,id){if(!id)return;for(const c of flatten(m.nodes[id]))erase(m,c);delete m.nodes[id];delete m.origins[id];}
 function socket(m,parent,name){const n=m.nodes[parent],s=nodeSockets(n).find(s=>s.name===name);if(!s)throw Error('Unknown socket');return {n,s};}
 export function insertSyntaxNode(m,parent,name,type,index){
  const {n,s}=socket(m,parent,name);if(!socketTypes(s.role).includes(type))throw Error('Incompatible socket type');
