@@ -147,3 +147,17 @@ test('nested precedence edits compose with changes to an operand without losing 
  assert.equal(applySourcePatches(source,p.imported.semanticPatches),'local x=((2)^((3)-(10)))');
  assert.throws(()=>applySourcePatches(source,[{start:8,end:13,replacement:'1'},{start:10,end:11,replacement:'2'}]),/Overlapping/);
 });
+
+
+test('structural graph edits survive full Builder metadata export and execute through the Lua preview',async()=>{
+ const {sourceStructureTargets,openSourceStructure,openExpressionDraft,addExpressionNode,connectExpression,addStatement,previewSourceStructure,saveSourceStructure}=await import('../src/lua-visual-builder/source-structure.js');
+ const source='local hidden=5\nfunction f(x) local y=x+hidden; return y end\nfunction untouched() return 42 end';
+ const p=projectFromImport(analyzeLuaImport(source)),fn=sourceFunctions(source).find(v=>v.name==='f'),target=sourceStructureTargets(source,fn.id).block,b=openSourceStructure(p,target);
+ const expr=openExpressionDraft(b.items[0].expression,{scalarContext:true}),old=expr.root,k=addExpressionNode(expr,'number'),op=addExpressionNode(expr,'binary');expr.nodes.find(n=>n.id===k).value='3';expr.nodes.find(n=>n.id===op).value='*';
+ connectExpression(expr,op,0,old);connectExpression(expr,op,1,k);expr.root=op;b.items[0].expression=previewSourceStructure(expr);
+ const id=addStatement(b,'assign',1),added=b.items.find(n=>n.id===id);added.name='y';added.expression='y+2';
+ saveSourceStructure(p,b);const generated=generateLua(p,{metadata:false}),restored=decodeProject(generateLua(p));
+ assert.equal(restored.imported.original,source);assert.deepEqual(restored.imported.semanticPatches,p.imported.semanticPatches);assert.equal(generateLua(restored,{metadata:false}),generated);
+ assert.ok(generated.includes('function untouched() return 42 end'));
+ const runtime=await createLuaPreview(generated);try{assert.equal(runtime.call('f',[2]).value,23);assert.equal(runtime.call('untouched').value,42);}finally{runtime.close();}
+});
