@@ -42,9 +42,9 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
    if(report.mode==='native'){try{onCreate(projectFromImport(report,{accepted:[...accepted]}));}catch(error){onError(error);}return;}
    await convertRunningScreen();
  };
- host.querySelector('[data-cancel-import]').onclick=onCancel;
+ host.querySelector('[data-cancel-import]').onclick=()=>{discoveryAbort?.abort();originalRuntime?.close?.();onCancel();};
  const reconstruct=document.createElement('button');reconstruct.dataset.reconstructSource='';reconstruct.disabled=true;reconstruct.textContent=t('Edit the running screen','Editar la pantalla en ejecución','Modifier l’écran en cours');actions.append(reconstruct);
- let originalRuntime,busy=false;
+ let originalRuntime,busy=false,discoveryAbort=null;
  const confirm=host.querySelector('[data-confirm-import]'),preview=host.querySelector('[data-original-preview]');
  const notice=document.createElement('p');notice.className='muted';notice.dataset.conversionNotice='';
  notice.textContent=t('Create visual project runs the Lua preview and optionally explores reachable keyboard states. Exploration is bounded, not proof of complete coverage. Original functions and calculations stay in Lua.','Crear proyecto visual ejecuta el preview Lua y puede explorar estados alcanzables por teclado. La exploración es limitada y no demuestra cobertura completa. Las funciones y cálculos originales se conservan en Lua.','Créer le projet visuel exécute Lua et peut explorer les états accessibles au clavier. L’exploration est limitée ; les fonctions originales restent en Lua.');
@@ -56,11 +56,11 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
  const planInput=document.createElement('input');planInput.type='text';planInput.value='Enter';planInput.dataset.discoveryPlan='';planInput.setAttribute('aria-label',t('Discovery keyboard sequence','Secuencia de teclas para descubrir pantallas','Séquence de touches de découverte'));
  planLabel.append(t('Keys (Enter, Esc, Tab, Up, Down, Left, Right; separate with commas): ','Teclas (Enter, Esc, Tab, Up, Down, Left, Right; separadas por comas): ','Touches (Enter, Esc, Tab, Up, Down, Left, Right ; séparées par des virgules) : '),planInput);
  assisted.after(planLabel);assisted.querySelector('input').onchange=()=>{planLabel.hidden=!assisted.querySelector('input').checked;};
- async function startOriginal(force=false){
+ async function startOriginal(force=false,isolatedDiscovery=false){
    if(originalRuntime&&!force)return originalRuntime;
    if(force){originalRuntime?.close?.();originalRuntime=null;}
    const slot=host.querySelector('[data-import-preview]');slot.innerHTML='<iframe title="Original Lua preview" src="./web/lua-layout-frame.html?v=20261128-lua-reconstruction-v55"></iframe><p></p>';
-   originalRuntime=await onPreview(report.source,slot.querySelector('iframe'),slot.querySelector('p'),{capture:{maxMs:120000,maxOperations:250000,maxFrames:300,sampleMs:400}});
+   originalRuntime=await onPreview(report.source,slot.querySelector('iframe'),slot.querySelector('p'),{isolatedDiscovery,capture:{maxMs:120000,maxOperations:250000,maxFrames:300,sampleMs:400}});
    if(!originalRuntime?.captureScreen)throw Error(t('The original preview could not start.','No se pudo iniciar el preview original.','L’aperçu original n’a pas démarré.'));
    reconstruct.disabled=false;return originalRuntime;
  }
@@ -71,7 +71,7 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
    try{
      const steps=assisted.querySelector('input').checked?parseExplorationSteps(planInput.value):[];
      const automatic=autoCheck.checked&&!steps.length&&!alreadyPreviewed();
-     const alreadyRunning=!!originalRuntime,controller=await startOriginal();
+     const alreadyRunning=!!originalRuntime,controller=await startOriginal(false,automatic);
      // Let boot animations reach a stable frame. This is bounded; animation
      // frames are observations of one screen, never invented numeric pages.
      let frame,last='',stable=0;const started=Date.now();
@@ -87,13 +87,15 @@ export function mountImportReview(host,{report,lang,onCreate,onCapture,onCancel,
      const session={format:'tns-lua-capture-session',version:1,original:report.source,screens:[{id:'current',name:t('Current screen','Pantalla actual','Écran actuel'),frame,thumbnail:frame.thumbnail}],transitions:[]};
      if(steps.length){const observed=await exploreScreens(controller,{steps,sendEvent:e=>controller.sendEvent(e.type,e.args||[])});if(observed.screens.length){session.screens=observed.screens;session.transitions=observed.transitions;}}
      if(automatic){
-       const observed=await discoverAutomatically({source:report.source,initial:controller,openPreview:async()=>{const rt=await startOriginal(true);await new Promise(r=>setTimeout(r,900));return rt;},maxMs:45000,maxAttempts:16,maxScreens:8,onProgress:p=>{notice.textContent=t('Exploring: ','Explorando: ','Exploration : ')+p.screens+' '+t('observed screens','pantallas observadas','écrans observés')+' · '+p.attempts+' '+t('paths','rutas','chemins');}});
-       session.screens=observed.screens;session.transitions=observed.transitions;session.discovery=observed.discovery;
+       discoveryAbort=new AbortController();
+       const observed=await discoverAutomatically({source:report.source,initial:controller,openPreview:async()=>{const rt=await startOriginal(true,true);await new Promise(r=>setTimeout(r,900));return rt;},signal:discoveryAbort.signal,maxMs:45000,maxAttempts:16,maxScreens:8,onProgress:p=>{notice.textContent=t('Exploring: ','Explorando: ','Exploration : ')+p.screens+' '+t('observed screens','pantallas observadas','écrans observés')+' · '+p.attempts+' '+t('paths','rutas','chemins');}});
+       if(discoveryAbort.signal.aborted)return;
+       originalRuntime=null;session.screens=observed.screens;session.transitions=observed.transitions;session.discovery=observed.discovery;
      }
      const project=projectFromCapture(report,session);project.imported.accepted=[...accepted];if(session.discovery)project.imported.capture.discovery=session.discovery;
      onCreate(project);
    }catch(error){notice.textContent=error.message;onError(error);}
-   finally{busy=false;confirm.disabled=false;preview.disabled=false;reconstruct.disabled=!originalRuntime;}
+   finally{if(discoveryAbort){originalRuntime?.close?.();originalRuntime=null;discoveryAbort=null;}busy=false;confirm.disabled=false;preview.disabled=false;reconstruct.disabled=!originalRuntime;}
  }
  preview.onclick=async()=>{if(busy)return;try{await startOriginal();}catch(error){onError(error);}};
  reconstruct.onclick=convertRunningScreen;
