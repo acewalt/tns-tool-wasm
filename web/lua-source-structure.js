@@ -1,17 +1,17 @@
-import {openExpressionDraft,openSourceStructure,previewSourceStructure,saveSourceStructure,resetSourceStructure,expressionNodeTypes,binaryOperators,unaryOperators,statementTypes,addExpressionNode,connectExpression,removeExpressionNode,pruneExpressionNodes,addStatement} from '../src/lua-visual-builder/source-structure.js';
+import {openBlockDraft,openExpressionDraft,openSourceStructure,previewSourceStructure,saveSourceStructure,resetSourceStructure,expressionNodeTypes,binaryOperators,unaryOperators,statementTypes,addExpressionNode,connectExpression,removeExpressionNode,pruneExpressionNodes,addStatement} from '../src/lua-visual-builder/source-structure.js';
 
-export function mountStructuralEditor(host,{project,target,lang='en',onSave,onError,expressionSource,scalarContext=false,onApplyExpression}){
+export function mountStructuralEditor(host,{project,target,lang='en',onSave,onError,expressionSource,blockSource,scalarContext=false,onApplyExpression}){
  const t=(en,es,fr)=>lang==='es'?es:lang==='fr'?fr:en;
- const nested=expressionSource!==undefined;
- let draft;try{draft=nested?openExpressionDraft(expressionSource,{scalarContext}):openSourceStructure(project,target);}catch(e){onError(e);return;}
+ const nested=expressionSource!==undefined||blockSource!==undefined;
+ let draft;try{draft=blockSource!==undefined?openBlockDraft(blockSource):nested?openExpressionDraft(expressionSource,{scalarContext}):openSourceStructure(project,target);}catch(e){onError(e);return;}
  host.querySelector('.lvb-structural-dialog')?.remove();
  const dialog=document.createElement('dialog');dialog.className='lvb-structural-dialog';host.append(dialog);
  const create=(tag,parent,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;parent.append(el);return el;};
  const button=(parent,label,action)=>{const b=create('button',parent,label);b.type='button';b.onclick=()=>{try{action();}catch(e){status.textContent=e.message;}};return b;};
  const select=(parent,choices,value,change)=>{const el=create('select',parent);for(const [id,label]of choices){const opt=create('option',el,label);opt.value=id;}el.value=value??'';el.onchange=()=>{try{change(el.value);}catch(e){status.textContent=e.message;}};return el;};
  const field=(parent,label,value,change,multiline=false)=>{const row=create('label',parent,label);const el=create(multiline?'textarea':'input',row);el.value=value??'';el.oninput=()=>{change(el.value);refresh();};return el;};
- const names={number:t('Number','Número','Nombre'),text:t('Text','Texto','Texte'),boolean:t('Boolean','Booleano','Booléen'),nil:'Nil',variable:t('Variable','Variable','Variable'),binary:t('Binary operation','Operación binaria','Opération binaire'),unary:t('Unary operation','Operación unaria','Opération unaire'),call:t('Function call','Llamada a función','Appel de fonction'),retained:t('Preserved Lua','Lua conservado','Lua conservé'),index:t('Table index','Índice de tabla','Index de table'),member:t('Table property','Propiedad de tabla','Propriété de table'),local:t('Declare local','Declarar local','Déclarer local'),assign:t('Assign','Asignar','Affecter'),return:t('Return','Retornar','Retour'),if:'If',while:'While',do:'Do',break:'Break'};
- const title=create('header',dialog,undefined,'lvb-structural-header');create('b',title,t('Edit Lua structure','Editar estructura Lua','Modifier la structure Lua'));create('span',title,nested?t('Statement expression','Expresión de instrucción','Expression d’instruction'):target.label);
+ const names={number:t('Number','Número','Nombre'),text:t('Text','Texto','Texte'),boolean:t('Boolean','Booleano','Booléen'),nil:'Nil',variable:t('Variable','Variable','Variable'),binary:t('Binary operation','Operación binaria','Opération binaire'),unary:t('Unary operation','Operación unaria','Opération unaire'),call:t('Function call','Llamada a función','Appel de fonction'),retained:t('Preserved Lua','Lua conservado','Lua conservé'),index:t('Table index','Índice de tabla','Index de table'),member:t('Table property','Propiedad de tabla','Propriété de table'),local:t('Declare local','Declarar local','Déclarer local'),assign:t('Assign','Asignar','Affecter'),return:t('Return','Retornar','Retour'),if:'If',while:'While',do:'Do',break:'Break',for:'For',repeat:'Repeat / Until'};
+ const title=create('header',dialog,undefined,'lvb-structural-header');create('b',title,t('Edit Lua structure','Editar estructura Lua','Modifier la structure Lua'));create('span',title,nested?(draft.kind==='block'?t('Nested block','Bloque anidado','Bloc imbriqué'):t('Statement expression','Expresión de instrucción','Expression d’instruction')):target.label);
  const intro=create('p',dialog,draft.kind==='expression'?t('Connect expression outputs to input sockets and choose the result. Each output can be used once; this preserves evaluation count.','Conecta las salidas de expresiones a los sockets de entrada y elige el resultado. Cada salida se usa una vez para conservar el número de evaluaciones.','Reliez les sorties aux entrées et choisissez le résultat. Chaque sortie est utilisée une seule fois.'):t('Add, remove or reorder statements in this region. Preserved Lua remains executable. Changing order can change scope and behavior.','Añade, elimina o reordena instrucciones de esta región. El Lua conservado sigue siendo ejecutable. Cambiar el orden puede cambiar el ámbito y el comportamiento.','Ajoutez, supprimez ou réordonnez les instructions. Le Lua conservé reste exécutable. L’ordre peut modifier la portée et le comportement.'));
  if(draft.foldedEdits>0)create('p',dialog,t('Earlier edits in this region are included. Resetting the saved region also restores those edits to the original Lua.','Se incluyen ediciones anteriores de esta región. Restaurar la región guardada también devuelve esas ediciones al Lua original.','Les modifications précédentes sont incluses. Réinitialiser la région restaure aussi ces modifications au Lua original.'));
  const toolbar=create('div',dialog,undefined,'lvb-structural-tools'),cards=create('div',dialog,undefined,'lvb-structural-cards');let page=0,dragNode=null;
@@ -64,12 +64,17 @@ export function mountStructuralEditor(host,{project,target,lang='en',onSave,onEr
     button(h,'×',()=>{draft.items.splice(i,1);rerender();}).setAttribute('aria-label',t('Remove statement','Eliminar instrucción','Supprimer l’instruction'));
     if(n.type==='retained')create('pre',card,n.code);
     else {
-     if(['local','assign','call'].includes(n.type))field(card,t('Name','Nombre','Nom'),n.name,v=>n.name=v);
-     if(['local','assign','return','call','if','while'].includes(n.type)){
+     if(['local','assign','call','for'].includes(n.type))field(card,t('Name','Nombre','Nom'),n.name,v=>n.name=v);
+     if(['local','assign','return','call','if','while','repeat'].includes(n.type)){
       field(card,t('Expression','Expresión','Expression'),n.expression,v=>n.expression=v,true);
-      button(card,t('Edit expression nodes','Editar nodos de expresión','Modifier les nœuds d’expression'),()=>mountStructuralEditor(dialog,{lang,expressionSource:n.expression,scalarContext:['local','assign','if','while'].includes(n.type),onApplyExpression:code=>{n.expression=code;rerender();},onError:e=>{status.textContent=e.message;}}));
+      button(card,t('Edit expression nodes','Editar nodos de expresión','Modifier les nœuds d’expression'),()=>mountStructuralEditor(dialog,{lang,expressionSource:n.expression,scalarContext:['local','assign','if','while','repeat'].includes(n.type),onApplyExpression:code=>{n.expression=code;rerender();},onError:e=>{status.textContent=e.message;}}));
      }
-     if(['if','while','do'].includes(n.type))field(card,t('Body (Lua)','Cuerpo (Lua)','Corps (Lua)'),n.body,v=>n.body=v,true);
+     if(n.type==='for')for(const [prop,label]of [['from',t('Start','Inicio','Début')],['to',t('End','Fin','Fin')],['step',t('Step (optional)','Paso (opcional)','Pas (facultatif)')]]){
+      field(card,label,n[prop],v=>n[prop]=v);button(card,label+' · '+t('Nodes','Nodos','Nœuds'),()=>mountStructuralEditor(dialog,{lang,expressionSource:n[prop]||'1',scalarContext:true,onApplyExpression:code=>{n[prop]=code;rerender();},onError:e=>{status.textContent=e.message;}}));}
+     if(['if','while','do','for','repeat'].includes(n.type)){
+      field(card,t('Body (Lua)','Cuerpo (Lua)','Corps (Lua)'),n.body,v=>n.body=v,true);
+      button(card,t('Edit body nodes','Editar nodos del cuerpo','Modifier les nœuds du corps'),()=>mountStructuralEditor(dialog,{lang,blockSource:n.body,onApplyExpression:code=>{n.body=code;rerender();},onError:e=>{status.textContent=e.message;}}));
+     }
     }
     button(card,t('Insert before','Insertar antes','Insérer avant'),()=>{addStatement(draft,type.value,i);rerender();});
     button(card,t('Insert after','Insertar después','Insérer après'),()=>{addStatement(draft,type.value,i+1);rerender();});
